@@ -236,6 +236,23 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(previews[0][0], "Joueurs (Tab)")
         self.assertEqual(previews[-1][1]["players"]["x"], 40)
 
+    def test_pad_status_shows_live_buttons(self):
+        from rloverlay.settings import SettingsWindow
+
+        state = {"count": 0, "pressed": set()}
+        cfg = config_mod._merge(config_mod.DEFAULTS, {})
+        w = SettingsWindow(cfg, on_save=lambda c: None, on_preview=lambda d, l: None,
+                           pad_poll=lambda: state["pressed"], pad_count=lambda: state["count"],
+                           account=lambda: None)
+        w._refresh_pads()
+        self.assertIn("Aucune manette", w.pad_status.text())
+        state["count"] = 1  # appairée mais peut-être éteinte : on ne prétend pas qu'elle est lue
+        w._refresh_pads()
+        self.assertIn("appuie sur un bouton pour vérifier", w.pad_status.text())
+        state["pressed"] = {("button", 14)}
+        w._refresh_pads()
+        self.assertIn("Pavé tactile", w.pad_status.text())
+
     def test_pad_capture(self):
         from rloverlay.settings import PadCaptureButton
 

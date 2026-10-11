@@ -269,7 +269,7 @@ class SettingsWindow(QWidget):
 
         self._pad_timer = QTimer(self)
         self._pad_timer.timeout.connect(self._refresh_pads)
-        self._pad_timer.start(1000)
+        self._pad_timer.start(100)
         self._refresh_pads()
 
     # --- pages ---------------------------------------------------------------------------------
@@ -438,9 +438,18 @@ class SettingsWindow(QWidget):
     # --- actions -------------------------------------------------------------------------------
 
     def _refresh_pads(self) -> None:
-        n = self.pad_count()
-        self.pad_status.setText(f"Manettes détectées : {n}" if n else
-                                "Aucune manette détectée (branche-la ou connecte-la en Bluetooth).")
+        # Windows garde une manette Bluetooth appairée « présente » même éteinte : seul un appui
+        # prouve qu'elle est vraiment lue. On affiche donc les boutons enfoncés en direct.
+        if not self.pad_count():
+            self.pad_status.setText("Aucune manette vue par Windows (branche-la ou connecte-la en Bluetooth).")
+            return
+        pressed = self.pad_poll()
+        if pressed:
+            names = ", ".join(binding_label({k: v}) for k, v in sorted(pressed))
+            self.pad_status.setText(f"🎮 Manette lue · bouton enfoncé : {names}")
+        else:
+            self.pad_status.setText("Manette connue de Windows · appuie sur un bouton pour vérifier qu'elle est "
+                                    "bien lue (une manette éteinte reste « connue » si elle est appairée).")
 
     def _layout_from_form(self) -> dict:
         return {k: {"anchor": w["anchor"].currentData(), "x": w["x"].value(), "y": w["y"].value(),
