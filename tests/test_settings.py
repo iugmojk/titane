@@ -1,0 +1,204 @@
+import json
+import os
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from rloverlay import config as config_mod  # noqa: E402
+from rloverlay.bindings import BindingTracker  # noqa: E402
+from rloverlay.gamepad import binding_down, binding_label, pressed_inputs  # noqa: E402
+from rloverlay.remote_mmr import fetch_players  # noqa: E402
+
+# Config v1 telle qu'écrite par la première version (celle présente chez l'utilisateur)
+V1 = {
+    "statsapi_host": "127.0.0.1", "statsapi_port": 49123, "launch_log_path": "", "count_casual": False,
+    "overlays": {"ingame": True, "postgame": False, "session": True, "players": True},
+    "postgame_seconds": 30, "players_hotkey_vk": 9, "players_hotkey_label": "Tab",
+    "toggle_hotkey_vk": 0x78, "toggle_hotkey_label": "F9", "only_when_game_focused": True,
+    "screen_index": 0, "ui_scale": 1.0,
+    "remote_mmr": {"enabled": False, "url": "", "api_key": "", "min_interval_sec": 15, "cache_minutes": 10,
+                   "timeout_sec": 6},
+}
+
+
+class TestConfigMigration(unittest.TestCase):
+    def test_v1_to_v2_keeps_choices(self):
+        cfg = config_mod._merge(config_mod.DEFAULTS, config_mod.migrate(V1))
+        self.assertEqual(cfg["config_version"], 2)
+        self.assertFalse(cfg["count_casual"])
+        self.assertEqual(cfg["postgame_seconds"], 30)
+        self.assertFalse(cfg["overlays"]["postgame"]["enabled"])
+        self.assertEqual(cfg["overlays"]["postgame"]["anchor"], "top-center")  # défaut ajouté
+        self.assertTrue(cfg["overlays"]["ingame"]["enabled"])
+        self.assertEqual(cfg["bindings"]["hide_all"]["key"], 0x78)
+        self.assertEqual(cfg["bindings"]["hide_all"]["key_label"], "F9")
+        self.assertEqual(cfg["bindings"]["players"]["key"], 9)
+        self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 14})  # pavé tactile par défaut
+        self.assertEqual(cfg["remote_mmr"]["url"], config_mod.DEFAULT_REMOTE_URL)
+        self.assertFalse(cfg["remote_mmr"]["enabled"])
+        self.assertNotIn("players_hotkey_vk", cfg)
+
+    def test_load_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["RLOVERLAY_HOME"] = d
+            try:
+                Path(d, "config.json").write_text(json.dumps(V1), encoding="utf-8")
+                cfg = config_mod.load()
+                again = json.loads(Path(d, "config.json").read_text(encoding="utf-8"))
+                self.assertEqual(cfg, again)
+                self.assertEqual(config_mod.load(), cfg)  # stable une fois migrée
+            finally:
+                del os.environ["RLOVERLAY_HOME"]
+
+
+class TestGamepadAndBindings(unittest.TestCase):
+    def test_pressed_inputs(self):
+        # Croix (bouton 2) + pavé tactile (14) + croix directionnelle vers le haut
+        p = pressed_inputs((1 << 1) | (1 << 13), 0)
+        self.assertEqual(p, {("button", 2), ("button", 14), ("pov", 0)})
+        self.assertEqual(pressed_inputs(0, 0xFFFF), set())
+        self.assertIn(("pov", 9000), pressed_inputs(0, 9000))
+        self.assertIn(("pov", 0), pressed_inputs(0, 31500 + 4499))  # diagonale haut-gauche -> haut
+
+    def test_labels(self):
+        self.assertEqual(binding_label({"button": 14}), "Pavé tactile")
+        self.assertEqual(binding_label({"pov": 18000}), "Croix ↓")
+        self.assertEqual(binding_label(None), "Aucun")
+        self.assertTrue(binding_down({"button": 3}, {("button", 3)}))
+        self.assertFalse(binding_down(None, {("button", 3)}))
+
+    def test_tracker_hold_and_toggle(self):
+        b = {"players": {"key": 9, "pad": {"button": 14}, "mode": "hold"},
+             "session": {"key": 0, "pad": {"pov": 0}, "mode": "toggle"},
+             "hide_all": {"key": 0x77, "pad": None, "mode": "toggle"}}
+        t = BindingTracker()
+        keys: set[int] = set()
+
+        def kd(vk):
+            return vk in keys
+
+        self.assertEqual(t.update(b, kd, set()), {"players": False, "session": False, "hide_all": False})
+        self.assertTrue(t.update(b, kd, {("button", 14)})["players"])  # pavé tactile maintenu
+        self.assertFalse(t.update(b, kd, set())["players"])
+        keys.add(9)
+        self.assertTrue(t.update(b, kd, set())["players"])  # Tab maintenu
+        keys.clear()
+        # Bascule : un appui = un changement, maintenir ne refait pas basculer
+        self.assertTrue(t.update(b, kd, {("pov", 0)})["session"])
+        self.assertTrue(t.update(b, kd, {("pov", 0)})["session"])
+        self.assertTrue(t.update(b, kd, set())["session"])
+        self.assertFalse(t.update(b, kd, {("pov", 0)})["session"])
+        keys.add(0x77)
+        self.assertTrue(t.update(b, kd, set())["hide_all"])
+        # Jeu pas au premier plan : les touches maintenues ne comptent pas
+        self.assertFalse(t.update(b, kd, {("button", 14)}, enabled=False)["players"])
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        if self.headers.get("X-API-Key") != "cle-de-test":
+            body = {"ok": False, "error": {"code": "MISSING_API_KEY", "message": "An API key is required."}}
+            code = 401
+        else:
+            self.server.seen_ua = self.headers.get("User-Agent")
+            body = {"ok": True, "data": [{"id": "epic:abc", "playlists": {"2v2": {"mmr": 1103}, "1v1": 768}}]}
+            code = 200
+        raw = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *a):
+        pass
+
+
+class TestRemoteFetch(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = HTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def test_requires_key(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            fetch_players({"url": self.url}, ["epic:abc"])
+        self.assertIn("MISSING_API_KEY", str(ctx.exception))
+        self.assertIn("401", str(ctx.exception))
+
+    def test_with_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            sample = Path(d) / "sample.json"
+            r = fetch_players({"url": self.url, "api_key": "cle-de-test"}, ["epic:abc"], sample)
+            self.assertEqual(r["epic:abc"]["2v2"]["mmr"], 1103)
+            self.assertTrue(sample.exists())
+        self.assertTrue(self.srv.seen_ua.startswith("RLOverlay/"))
+
+    def test_unreachable(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            fetch_players({"url": "http://127.0.0.1:9", "timeout_sec": 2}, ["epic:abc"])
+        self.assertIn("injoignable", str(ctx.exception))
+
+
+class TestSettingsWindow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_collect_roundtrip_and_preview(self):
+        from rloverlay.settings import SettingsWindow
+
+        cfg = config_mod._merge(config_mod.DEFAULTS, {})
+        saved, previews = [], []
+        w = SettingsWindow(cfg, on_save=saved.append, on_preview=lambda d, l: previews.append((d, l)),
+                           pad_poll=lambda: set(), pad_count=lambda: 1, account=lambda: None)
+        self.assertEqual(w.collect(), cfg)  # rien touché = rien changé
+
+        ov = w.ov_widgets["players"]
+        ov["anchor"].setCurrentIndex(4)  # centre
+        ov["scale"].setValue(120)
+        w.ov_widgets["postgame"]["enabled"].setChecked(False)
+        w.bind_widgets["session"]["mode"].setCurrentIndex(0)
+        w.rm_enabled.setChecked(True)
+        w.rm_key.setText("  ma-cle  ")
+        w._preview("players")
+        ov["x"].setValue(40)  # l'aperçu suit le réglage en direct
+        w._save()
+
+        out = saved[-1]
+        self.assertEqual(out["overlays"]["players"]["anchor"], "center")
+        self.assertEqual(out["overlays"]["players"]["scale"], 1.2)
+        self.assertEqual(out["overlays"]["players"]["x"], 40)
+        self.assertFalse(out["overlays"]["postgame"]["enabled"])
+        self.assertEqual(out["bindings"]["session"]["mode"], "hold")
+        self.assertTrue(out["remote_mmr"]["enabled"])
+        self.assertEqual(out["remote_mmr"]["api_key"], "ma-cle")
+        self.assertEqual(previews[0][0], "Joueurs (Tab)")
+        self.assertEqual(previews[-1][1]["players"]["x"], 40)
+
+    def test_pad_capture(self):
+        from rloverlay.settings import PadCaptureButton
+
+        state = {"pressed": {("button", 1)}}  # Carré déjà enfoncé au début : ignoré
+        b = PadCaptureButton(None, lambda: state["pressed"])
+        b._start()
+        b._tick()
+        self.assertIsNone(b.pad)
+        state["pressed"] = {("button", 1), ("button", 14)}
+        b._tick()
+        self.assertEqual(b.pad, {"button": 14})
+        self.assertIn("Pavé tactile", b.text())
+
+
+if __name__ == "__main__":
+    unittest.main()

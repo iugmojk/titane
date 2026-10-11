@@ -1,0 +1,262 @@
+"""Source MMR externe optionnelle : le serveur d'un ami, utilisé avec son accord.
+
+- Désactivée par défaut (config "remote_mmr.enabled").
+- L'app s'identifie comme RLOverlay (User-Agent), pour que le propriétaire puisse distinguer
+  et limiter nos requêtes.
+- Une requête groupée seulement quand la liste des joueurs change, cache par joueur,
+  intervalle minimum entre deux appels.
+
+Le format exact d'une réponse réussie n'est pas encore connu : l'analyse est tolérante et
+la première réponse est enregistrée dans %APPDATA%\\RLOverlay\\remote_sample.json pour ajuster.
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+from . import __version__
+from .ranks import mu_to_mmr
+
+USER_AGENT = f"RLOverlay/{__version__} (outil perso)"
+
+PLAYLIST_ALIASES = {
+    "1v1": "1v1", "duel": "1v1", "ranked duel": "1v1", "ranked duel 1v1": "1v1", "10": "1v1",
+    "2v2": "2v2", "doubles": "2v2", "ranked doubles": "2v2", "ranked doubles 2v2": "2v2", "11": "2v2",
+    "3v3": "3v3", "standard": "3v3", "ranked standard": "3v3", "ranked standard 3v3": "3v3", "13": "3v3",
+    "hoops": "Hoops", "27": "Hoops",
+    "rumble": "Rumble", "28": "Rumble",
+    "dropshot": "Dropshot", "29": "Dropshot",
+    "snow day": "Snow Day", "snowday": "Snow Day", "30": "Snow Day",
+}
+VALUE_KEYS = ("mmr", "rating", "skill", "value", "skill_rating", "skillrating")
+MU_KEYS = ("mu",)
+ID_KEYS = ("id", "player_id", "playerid", "platform_id", "platformid", "primary_id", "primaryid", "key")
+
+
+def _alias(v: Any) -> str | None:
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        v = str(int(v))
+    if isinstance(v, str):
+        return PLAYLIST_ALIASES.get(v.strip().lower())
+    return None
+
+
+def _norm_id(v: Any) -> str | None:
+    if not isinstance(v, str):
+        return None
+    v = v.strip()
+    if "|" in v:  # 'Epic|abc|0'
+        parts = v.split("|")
+        v = f"{parts[0]}:{parts[1]}" if len(parts) >= 2 else v
+    if ":" in v:
+        plat, pid = v.split(":", 1)
+        plat = {"ps4": "psn", "ps5": "psn", "xboxone": "xbox"}.get(plat.lower(), plat.lower())
+        return f"{plat}:{pid.lower() if plat == 'epic' else pid}"
+    return None
+
+
+def _entry(v: Any) -> dict | None:
+    """Extrait {'mmr', 'tier', 'division'} d'une valeur (nombre ou objet)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return {"mmr": float(v)}
+    if not isinstance(v, dict):
+        return None
+    low = {str(k).lower(): val for k, val in v.items()}
+    mmr = None
+    for k in VALUE_KEYS:
+        if isinstance(low.get(k), (int, float)) and not isinstance(low.get(k), bool):
+            mmr = float(low[k])
+            break
+    if mmr is None:
+        for k in MU_KEYS:
+            if isinstance(low.get(k), (int, float)):
+                mmr = float(mu_to_mmr(low[k]))
+                break
+    if mmr is None:
+        return None
+    out = {"mmr": mmr}
+    for k in ("tier", "division", "matches_played", "matchesplayed"):
+        if isinstance(low.get(k), (int, float, str)):
+            out[k] = low[k]
+    return out
+
+
+def _playlists_of(record: Any) -> dict[str, dict]:
+    """Cherche, dans l'enregistrement d'un joueur, les MMR par mode (formats variés)."""
+    found: dict[str, dict] = {}
+
+    def walk(node: Any, depth: int) -> None:
+        if depth > 6:
+            return
+        if isinstance(node, dict):
+            low = {str(k).lower(): v for k, v in node.items()}
+            # Forme {"playlist": 11, "mmr": 1100}
+            for pk in ("playlist", "playlist_id", "playlistid", "mode", "name"):
+                a = _alias(low.get(pk))
+                if a:
+                    e = _entry(node)
+                    if e:
+                        found.setdefault(a, e)
+                    break
+            # Forme {"2v2": 1100} ou {"doubles": {"mmr": 1100}}
+            for k, v in node.items():
+                a = _alias(k)
+                if a:
+                    e = _entry(v)
+                    if e:
+                        found.setdefault(a, e)
+                        continue
+                walk(v, depth + 1)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+
+    walk(record, 0)
+    return found
+
+
+def parse_players_response(payload: Any, requested: list[str]) -> dict[str, dict[str, dict]]:
+    """Renvoie {id_joueur: {'2v2': {'mmr': …}, …}} pour les joueurs demandés trouvés dans la réponse."""
+    wanted = set(requested)
+    out: dict[str, dict[str, dict]] = {}
+
+    def consider(pid: str | None, record: Any) -> None:
+        if pid in wanted and pid not in out:
+            pls = _playlists_of(record)
+            if pls:
+                out[pid] = pls
+
+    def walk(node: Any, depth: int) -> None:
+        if depth > 6:
+            return
+        if isinstance(node, dict):
+            low = {str(k).lower(): v for k, v in node.items()}
+            for ik in ID_KEYS:
+                pid = _norm_id(low.get(ik))
+                if pid is None and isinstance(low.get(ik), str) and isinstance(low.get("platform"), str):
+                    pid = _norm_id(f"{low['platform']}:{low[ik]}")
+                if pid in wanted:
+                    consider(pid, node)
+                    break
+            for k, v in node.items():
+                pid = _norm_id(k)
+                if pid in wanted:
+                    consider(pid, v)
+                else:
+                    walk(v, depth + 1)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+
+    walk(payload, 0)
+    return out
+
+
+class RemoteMmr(threading.Thread):
+    def __init__(self, cfg: dict, sample_path: Path, on_result: Callable[[dict[str, dict], str | None], None]):
+        super().__init__(daemon=True, name="RemoteMmr")
+        self.cfg = cfg
+        self.sample_path = sample_path
+        self.on_result = on_result  # (résultats, erreur éventuelle)
+        self._q: queue.Queue[list[str]] = queue.Queue()
+        self._cache: dict[str, tuple[float, dict]] = {}
+        self._last_call = 0.0
+        self._stop = threading.Event()
+        self.last_error: str | None = None
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.cfg.get("enabled") and self.cfg.get("url"))
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._q.put([])
+
+    def request(self, ids: list[str], force: bool = False) -> None:
+        """Demande les MMR de ces joueurs (ceux encore en cache sont servis tout de suite)."""
+        if not self.enabled:
+            return
+        ttl = float(self.cfg.get("cache_minutes", 10)) * 60
+        now = time.time()
+        cached = {i: self._cache[i][1] for i in ids if i in self._cache and now - self._cache[i][0] < ttl}
+        if cached:
+            self.on_result(cached, None)
+        missing = [i for i in ids if force or i not in cached]
+        if missing:
+            self._q.put(missing)
+
+    def run(self) -> None:
+        while not self._stop.is_set():
+            ids = self._q.get()
+            if self._stop.is_set():
+                return
+            # Regroupe les demandes arrivées entre-temps
+            while not self._q.empty():
+                ids += self._q.get_nowait()
+            ids = sorted(set(ids))
+            if not ids:
+                continue
+            wait = float(self.cfg.get("min_interval_sec", 15)) - (time.time() - self._last_call)
+            if wait > 0 and self._stop.wait(wait):
+                return
+            self._last_call = time.time()
+            try:
+                results = self._fetch(ids)
+                self.last_error = None
+                now = time.time()
+                for pid, val in results.items():
+                    self._cache[pid] = (now, val)
+                self.on_result(results, None)
+            except Exception as e:  # réseau, HTTP, JSON… : l'overlay retombe sur l'historique
+                self.last_error = str(e)[:200]
+                self.on_result({}, self.last_error)
+
+    def _fetch(self, ids: list[str]) -> dict[str, dict]:
+        return fetch_players(self.cfg, ids, self.sample_path)
+
+
+def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None) -> dict[str, dict]:
+    """Un appel groupé au serveur : {id_joueur: {'2v2': {'mmr': …}, …}}. Lève RuntimeError si refusé."""
+    base = str(cfg.get("url") or "").rstrip("/")
+    if not base:
+        raise RuntimeError("Adresse du serveur vide")
+    if not base.endswith("/players"):
+        base += "/players"
+    url = f"{base}?{urllib.parse.urlencode({'ids': ','.join(ids)}, safe=':,')}"
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if cfg.get("api_key"):
+        headers["X-API-Key"] = str(cfg["api_key"]).strip()
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=float(cfg.get("timeout_sec", 6))) as r:
+            body = r.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")[:400]
+        try:
+            err = json.loads(detail).get("error") or {}
+            detail = f"{err.get('code', '')} : {err.get('message', '')}".strip(" :")
+        except (json.JSONDecodeError, AttributeError):
+            pass
+        raise RuntimeError(f"HTTP {e.code} · {detail}") from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Serveur injoignable : {e.reason}") from None
+    payload = json.loads(body)
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        err = payload.get("error") or {}
+        raise RuntimeError(f"{err.get('code', 'erreur')} : {err.get('message', '')}"[:300])
+    if sample_path is not None and not sample_path.exists():
+        try:
+            sample_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+    return parse_players_response(payload, ids)

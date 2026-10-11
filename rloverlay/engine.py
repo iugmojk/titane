@@ -1,0 +1,521 @@
+"""Le cerveau : combine l'API de stats, le log, l'historique et le serveur MMR, et produit
+l'état affiché par chaque overlay (en jeu, fin de partie, joueurs, session)."""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable
+
+from .launchlog import LogEvent, normalize_primary_id
+from .ranks import RankTable, is_ranked, mu_to_mmr, playlist_key, playlist_name
+from .store import Store
+
+QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
+REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemander son propre MMR
+
+
+class Engine:
+    def __init__(self, store: Store, ranks: RankTable, cfg: dict, remote=None,
+                 on_dirty: Callable[[], None] | None = None):
+        self.store = store
+        self.ranks = ranks
+        self.cfg = cfg
+        self.remote = remote
+        self.on_dirty = on_dirty or (lambda: None)
+        self.lock = threading.RLock()
+        self.dirty = True
+
+        self.session_start = time.time()
+        self.account: dict | None = None
+        self.stats_connected = False
+        self.queued: dict | None = None        # dernière recherche : {"playlist", "at"}
+        self.mmr: dict[int, dict] = {}         # playlist -> {"mmr", "mu", "tier", "at", "source"}
+        self.match: dict | None = None
+        self.phase = "idle"                    # idle | match | postgame | freeplay
+        self.last_finished: dict | None = None
+        self.postgame_until = 0.0
+        self.remote_mmr: dict[str, dict] = {}  # id joueur -> {"2v2": {"mmr": …}, …}
+        self.remote_error: str | None = None
+        self.flags = {"players": False, "session": False}  # touches / boutons maintenus ou basculés
+        self._pending_exact: list[dict] = []   # parties terminées qui attendent leur vrai MMR
+        self._remote_self_at = 0.0
+        self._derived: dict | None = None      # cache des stats tirées de la base
+
+    # ------------------------------------------------------------------ utilitaires internes --
+
+    def _touch(self, derived: bool = False) -> None:
+        self.dirty = True
+        if derived:
+            self._derived = None
+        self.on_dirty()
+
+    def _count_casual(self) -> bool:
+        return bool(self.cfg.get("count_casual", True))
+
+    # ------------------------------------------------------------------------------- le log --
+
+    def on_log_event(self, ev: LogEvent, replay: bool) -> None:
+        with self.lock:
+            if ev.kind == "account":
+                self._set_account(ev.data["id"], ev.data["name"])
+            elif ev.kind == "mmr":
+                self._on_mmr(ev.data, replay)
+            elif ev.kind == "new_file":
+                self.queued = None
+
+    def _set_account(self, acc_id: str, name: str) -> None:
+        if self.account and self.account["id"] == acc_id and self.account["name"] == name:
+            return
+        self.account = {"id": acc_id, "name": name}
+        self.store.upsert_account(acc_id, name)
+        self.mmr = {pl: {"mmr": v, "mu": None, "tier": None, "at": 0, "source": "history"}
+                    for pl, v in self.store.latest_mmr_by_playlist(acc_id).items()}
+        self._touch(derived=True)
+
+    def _on_mmr(self, d: dict, replay: bool) -> None:
+        pl, at = d["playlist"], d.get("at") or time.time()
+        self.queued = {"playlist": pl, "at": at}
+        if not self.account:
+            return
+        if d.get("party_size") and d["party_size"] > 1:
+            # En groupe, le log donne le MMR du chef / une moyenne : pas le tien.
+            self._touch()
+            return
+        mmr = float(mu_to_mmr(d["mu"]))
+        self.store.add_snapshot(self.account["id"], pl, mmr, d["mu"], d.get("tier"), "log", at)
+        prev = self.mmr.get(pl)
+        if prev is None or at >= prev.get("at", 0):
+            self.mmr[pl] = {"mmr": mmr, "mu": d["mu"], "tier": d.get("tier"), "at": at, "source": "log"}
+        self._resolve_exact(pl, mmr, at)
+        self._touch(derived=True)
+
+    def _resolve_exact(self, pl: int, mmr: float, at: float) -> None:
+        """Le vrai MMR après un match n'apparaît qu'à la recherche suivante : on corrige l'estimation."""
+        for p in reversed(self._pending_exact):
+            if p["playlist"] == pl and at >= p["ended_at"] - 30:
+                self.store.set_match_mmr_after(p["match_id"], mmr, True)
+                if self.last_finished and self.last_finished["match_id"] == p["match_id"]:
+                    self.last_finished["mmr_after"] = mmr
+                    self.last_finished["exact"] = True
+                self._pending_exact = [x for x in self._pending_exact if x is not p and x["playlist"] != pl]
+                break
+
+    # ----------------------------------------------------------------------- l'API de stats --
+
+    def on_stats_status(self, connected: bool) -> None:
+        with self.lock:
+            self.stats_connected = connected
+            if not connected and self.phase in ("match", "freeplay"):
+                self.phase = "idle"
+                self.match = None
+            self._touch()
+
+    def on_stats_event(self, name: str, data: dict) -> None:
+        with self.lock:
+            if name == "UpdateState":
+                self._on_update(data)
+            elif name == "MatchEnded":
+                self._finish(data.get("WinnerTeamNum"))
+            elif name == "MatchDestroyed":
+                self._on_destroyed()
+            elif name in ("MatchCreated", "MatchInitialized"):
+                guid = data.get("MatchGuid") or ""
+                if self.match and self.match.get("ended"):
+                    self.match = None  # la prochaine mise à jour démarrera une nouvelle partie
+                elif self.match and guid and self.match["guid"] and guid != self.match["guid"]:
+                    self._on_destroyed()
+            elif name == "GoalScored":
+                if self.match:
+                    self.match["last_goal"] = {
+                        "scorer": (data.get("Scorer") or {}).get("Name"),
+                        "team": (data.get("Scorer") or {}).get("TeamNum"),
+                        "speed": data.get("GoalSpeed"),
+                        "at": time.time(),
+                    }
+                    self._touch()
+
+    def _on_update(self, d: dict) -> None:
+        guid = d.get("MatchGuid") or ""
+        players = d.get("Players") or []
+        game = d.get("Game") or {}
+        humans = [p for p in players if normalize_primary_id(p.get("PrimaryId"))]
+
+        if not guid and len(players) <= 1:
+            # Freeplay / entraînement : pas une vraie partie
+            if self.match is not None and not self.match.get("ended"):
+                self._on_destroyed()  # on a quitté la partie sans recevoir MatchDestroyed
+            if self.phase != "freeplay" and self.phase != "postgame":
+                self.phase = "freeplay"
+                self.match = None
+                self._touch()
+            elif self.phase == "postgame" and time.time() >= self.postgame_until:
+                self.phase = "freeplay"
+                self._touch()
+            return
+
+        m = self.match
+        if m is None or (guid and m["guid"] and guid != m["guid"]) or (m.get("ended") and guid != m["guid"]):
+            if m is not None and not m.get("ended"):
+                self._on_destroyed()
+            m = self._start_match(guid)
+
+        if m.get("ended"):
+            # Le jeu continue d'envoyer l'état pendant le podium : on fige le résultat
+            return
+
+        roster_changed = False
+        my_id = self.account["id"] if self.account else None
+        for p in players:
+            pid = normalize_primary_id(p.get("PrimaryId"))
+            key = pid or f"bot:{p.get('TeamNum')}:{p.get('Shortcut')}:{p.get('Name')}"
+            entry = m["players"].get(key)
+            if entry is None:
+                entry = m["players"][key] = {"id": pid, "name": p.get("Name", "?"), "team": p.get("TeamNum"),
+                                             "is_me": bool(my_id and pid == my_id), "bot": pid is None}
+                roster_changed = True
+            entry.update({
+                "team": p.get("TeamNum", entry["team"]),
+                "score": p.get("Score"), "goals": p.get("Goals"), "assists": p.get("Assists"),
+                "saves": p.get("Saves"), "shots": p.get("Shots"), "demos": p.get("Demos"),
+                "boost": p.get("Boost"),
+            })
+            if entry["is_me"]:
+                m["my_team"] = entry["team"]
+        current = {normalize_primary_id(p.get("PrimaryId")) or
+                   f"bot:{p.get('TeamNum')}:{p.get('Shortcut')}:{p.get('Name')}" for p in players}
+        for key, entry in m["players"].items():
+            entry["present"] = key in current
+
+        teams = {t.get("TeamNum"): t for t in game.get("Teams") or []}
+        m["score"] = [int((teams.get(0) or {}).get("Score") or 0), int((teams.get(1) or {}).get("Score") or 0)]
+        m["time"] = game.get("TimeSeconds")
+        m["overtime"] = bool(game.get("bOvertime"))
+        m["arena"] = game.get("Arena") or m.get("arena")
+        m["offline"] = not guid or not humans  # pas de MatchGuid = partie hors ligne (bots, exhibition)
+        if self.phase != "match":
+            self.phase = "match"
+        if roster_changed:
+            self._on_roster_changed()
+        self._touch()
+
+    def _start_match(self, guid: str) -> dict:
+        now = time.time()
+        pl = None
+        if guid and self.queued and now - self.queued["at"] < QUEUE_WINDOW_SEC:
+            pl = self.queued["playlist"]
+            self.queued = None  # consommé : une partie privée suivante ne le réutilisera pas
+        before = self.mmr.get(pl, {}).get("mmr") if pl is not None else None
+        self.match = {
+            "guid": guid, "playlist": pl, "ranked": is_ranked(pl), "started_at": now, "players": {},
+            "my_team": None, "score": [0, 0], "overtime": False, "arena": None, "ended": False,
+            "mmr_before": before, "offline": not guid, "encounters": {},
+        }
+        self.phase = "match"
+        return self.match
+
+    def _on_roster_changed(self) -> None:
+        m = self.match
+        if not m or not self.account:
+            return
+        ids = [p["id"] for p in m["players"].values() if p["id"] and not p["is_me"]]
+        m["encounters"] = self.store.encounters(self.account["id"], ids, exclude_match_guid=m["guid"] or None)
+        if self.remote is not None and not m["offline"]:
+            all_ids = [p["id"] for p in m["players"].values() if p["id"]]
+            self.remote.request(all_ids)
+
+    def _finish(self, winner) -> None:
+        m = self.match
+        if not m or m.get("ended"):
+            return
+        result = None
+        if winner in (0, 1) and m["score"][0] == m["score"][1]:
+            # But en or en prolongation : MatchEnded peut arriver avant l'état avec le score final
+            m["score"][winner] += 1
+        if m["my_team"] is not None and winner in (0, 1):
+            result = "W" if winner == m["my_team"] else "L"
+        self._finalize(result)
+
+    def _on_destroyed(self) -> None:
+        m = self.match
+        if not m:
+            return
+        if not m.get("ended"):
+            # Partie quittée avant la fin
+            self._finalize("A" if m["my_team"] is not None and not m["offline"] else None)
+        self.match = None if self.phase != "postgame" else self.match
+        if self.phase == "match":
+            self.phase = "idle"
+        self._touch()
+
+    def _finalize(self, result: str | None) -> None:
+        m = self.match
+        now = time.time()
+        m["ended"] = True
+        m["result"] = result
+        mine = m["my_team"]
+        score_my = m["score"][mine] if mine in (0, 1) else None
+        score_opp = m["score"][1 - mine] if mine in (0, 1) else None
+        pl = m["playlist"]
+        has_mmr = pl is not None and m["mmr_before"] is not None and result in ("W", "L", "A")
+        est = None
+        if has_mmr and self.account:
+            typical = self.store.typical_delta(self.account["id"], pl)
+            est = round(typical if result == "W" else -typical)
+
+        match_id = None
+        if self.account and result is not None and not m["offline"]:
+            for p in m["players"].values():
+                r = self.remote_mmr.get(p["id"] or "", {}).get(playlist_key(pl) or "", {})
+                p["mmr"] = r.get("mmr")
+            match_id = self.store.save_match({
+                "guid": m["guid"] or None, "account_id": self.account["id"], "playlist": pl,
+                "ranked": int(m["ranked"]), "started_at": m["started_at"], "ended_at": now, "my_team": mine,
+                "score_my": score_my, "score_opp": score_opp, "overtime": int(m["overtime"]), "result": result,
+                "mmr_before": m["mmr_before"],
+                "mmr_after": (m["mmr_before"] + est) if est is not None else None,
+                "mmr_exact": 0, "arena": m["arena"],
+            }, list(m["players"].values()))
+            if has_mmr:
+                self._pending_exact.append({"match_id": match_id, "playlist": pl, "ended_at": now})
+                self._pending_exact = self._pending_exact[-5:]
+                self._remote_self_at = now + REMOTE_SELF_DELAY_SEC
+
+        self.last_finished = {
+            "match_id": match_id, "playlist": pl, "ranked": m["ranked"], "result": result,
+            "score_my": score_my, "score_opp": score_opp, "overtime": m["overtime"],
+            "mmr_before": m["mmr_before"], "estimate": est,
+            "mmr_after": (m["mmr_before"] + est) if est is not None else None, "exact": False,
+            "ended_at": now, "players": list(m["players"].values()), "my_team": mine,
+        }
+        if self._ov_enabled("postgame"):
+            self.phase = "postgame"
+            self.postgame_until = now + float(self.cfg.get("postgame_seconds", 25))
+        else:
+            self.phase = "idle"
+        self._touch(derived=True)
+
+    # ----------------------------------------------------------------------- serveur externe --
+
+    def on_remote_result(self, results: dict[str, dict], error: str | None) -> None:
+        with self.lock:
+            self.remote_error = error
+            for pid, pls in results.items():
+                self.remote_mmr[pid] = pls
+            me = self.account["id"] if self.account else None
+            if me and me in results:
+                self._apply_remote_self(results[me])
+            self._touch()
+
+    def _apply_remote_self(self, pls: dict) -> None:
+        now = time.time()
+        for pl, cur in list(self.mmr.items()) + ([(self.last_finished["playlist"], None)] if self.last_finished else []):
+            key = playlist_key(pl)
+            if key is None or key not in pls:
+                continue
+            val = float(pls[key]["mmr"])
+            lf = self.last_finished
+            if lf and lf["playlist"] == pl and not lf["exact"] and lf["mmr_before"] is not None \
+                    and abs(val - lf["mmr_before"]) >= 0.5 and now - lf["ended_at"] < 600:
+                lf["mmr_after"], lf["exact"] = val, True
+                if lf["match_id"]:
+                    self.store.set_match_mmr_after(lf["match_id"], val, True)
+                self._pending_exact = [p for p in self._pending_exact if p["match_id"] != lf["match_id"]]
+            if cur is None or cur.get("source") != "log" or now - cur.get("at", 0) > 60:
+                self.mmr[pl] = {"mmr": val, "mu": None, "tier": None, "at": now, "source": "remote"}
+                self.store.add_snapshot(self.account["id"], pl, val, None, None, "remote", now)
+        self._derived = None
+
+    # --------------------------------------------------------------------------- horloge / UI --
+
+    def tick(self) -> None:
+        """Appelé ~1×/s par l'interface : expirations et relances différées."""
+        with self.lock:
+            now = time.time()
+            if self.phase == "postgame" and now >= self.postgame_until:
+                self.phase = "idle"
+                if self.match and self.match.get("ended"):
+                    self.match = None
+                self._touch()
+            if self._remote_self_at and now >= self._remote_self_at:
+                self._remote_self_at = 0.0
+                if self.remote is not None and self.account:
+                    self.remote.request([self.account["id"]], force=True)
+
+    def set_flag(self, name: str, on: bool) -> None:
+        with self.lock:
+            if self.flags.get(name) != on:
+                self.flags[name] = on
+                self._touch()
+
+    def set_players_key(self, down: bool) -> None:
+        self.set_flag("players", down)
+
+    def _ov_enabled(self, name: str) -> bool:
+        ov = self.cfg.get("overlays", {}).get(name, True)
+        return bool(ov.get("enabled", True) if isinstance(ov, dict) else ov)
+
+    def _binding_label(self, action: str) -> str:
+        from .gamepad import binding_label  # import local : gamepad dépend de Windows
+        b = self.cfg.get("bindings", {}).get(action) or {}
+        parts = [b.get("key_label")] if b.get("key") else []
+        if b.get("pad"):
+            parts.append(binding_label(b["pad"]))
+        return " / ".join(p for p in parts if p) or "—"
+
+    # ------------------------------------------------------------------------------ affichage --
+
+    def _rank(self, pl: int | None, mmr: float | None, tier: int | None = None) -> dict | None:
+        if mmr is None or not is_ranked(pl):
+            return None
+        return self.ranks.info(playlist_key(pl), mmr, tier)
+
+    def _derived_stats(self) -> dict:
+        if self._derived is not None:
+            return self._derived
+        acc = self.account["id"] if self.account else None
+        d = {"session": [], "streaks": {}}
+        if acc:
+            d["session"] = self.store.recent_matches(acc, since=self.session_start, limit=200,
+                                                     include_casual=self._count_casual())
+        self._derived = d
+        return d
+
+    def _streak(self, pl: int | None) -> dict:
+        if not self.account:
+            return {"type": None, "count": 0}
+        cache = self._derived_stats()["streaks"]
+        if pl not in cache:
+            t, n = self.store.streak(self.account["id"], pl, include_casual=self._count_casual())
+            cache[pl] = {"type": t, "count": n}
+        return cache[pl]
+
+    def _focus_playlist(self) -> int | None:
+        if self.match and self.match["playlist"] is not None:
+            return self.match["playlist"]
+        if self.last_finished and self.last_finished["playlist"] is not None:
+            return self.last_finished["playlist"]
+        if self.queued:
+            return self.queued["playlist"]
+        if 11 in self.mmr:
+            return 11
+        return max(self.mmr, key=lambda p: self.mmr[p].get("at", 0)) if self.mmr else None
+
+    def _session_block(self, pl: int | None) -> dict:
+        matches = self._derived_stats()["session"]
+        counted = [m for m in matches if m["result"] in ("W", "L", "A")]
+        wins = sum(1 for m in counted if m["result"] == "W")
+        losses = len(counted) - wins
+        same = [m for m in counted if m["playlist"] == pl]
+        delta = None
+        if same and self.mmr.get(pl):
+            first_before = same[-1]["mmr_before"]
+            if first_before is not None:
+                delta = round(self.mmr[pl]["mmr"] - first_before)
+        return {"wins": wins, "losses": losses, "mmr_delta": delta, "count": len(counted)}
+
+    def view(self) -> dict:
+        with self.lock:
+            self.dirty = False
+            now = time.time()
+            pl = self._focus_playlist()
+            cur = self.mmr.get(pl) if pl is not None else None
+            my_mmr = cur["mmr"] if cur else None
+            m = self.match
+
+            base = {
+                "account": self.account,
+                "connected": self.stats_connected,
+                "phase": self.phase,
+                "playlist": {"id": pl, "name": playlist_name(pl), "ranked": is_ranked(pl)},
+                "mmr": my_mmr,
+                "mmr_source": cur["source"] if cur else None,
+                "rank": self._rank(pl, my_mmr, cur.get("tier") if cur else None),
+                "streak": self._streak(pl),
+                "session": self._session_block(pl),
+                "remote": {"enabled": bool(self.remote is not None and getattr(self.remote, "enabled", False)),
+                           "error": self.remote_error},
+                "hotkeys": {"players": self._binding_label("players"),
+                            "session": self._binding_label("session"),
+                            "toggle": self._binding_label("hide_all")},
+                "layout": {k: {kk: v.get(kk) for kk in ("anchor", "x", "y", "scale")}
+                           for k, v in self.cfg.get("overlays", {}).items() if isinstance(v, dict)},
+            }
+
+            in_match = self.phase == "match" and m is not None and not m.get("ended")
+            players_on, session_on = self.flags["players"], self.flags["session"]
+            visible = {
+                "ingame": bool(in_match and self._ov_enabled("ingame")),
+                "postgame": bool(self.phase == "postgame" and self.last_finished and self._ov_enabled("postgame")),
+                "players": bool(players_on and m is not None and self._ov_enabled("players")),
+                "session": bool(self._ov_enabled("session") and (
+                    self.phase == "freeplay" or session_on or (players_on and m is None))),
+            }
+
+            ingame = None
+            if m is not None:
+                ingame = {"score": m["score"], "my_team": m["my_team"], "overtime": m["overtime"],
+                          "time": m.get("time"), "offline": m["offline"],
+                          "playlist": {"id": m["playlist"], "name": playlist_name(m["playlist"]),
+                                       "ranked": m["ranked"]}}
+
+            postgame = None
+            lf = self.last_finished
+            if lf:
+                after = lf["mmr_after"]
+                postgame = {
+                    "result": lf["result"], "score_my": lf["score_my"], "score_opp": lf["score_opp"],
+                    "overtime": lf["overtime"], "playlist": {"id": lf["playlist"], "name": playlist_name(lf["playlist"]),
+                                                             "ranked": lf["ranked"]},
+                    "mmr_before": lf["mmr_before"], "mmr_after": after, "exact": lf["exact"],
+                    "delta": round(after - lf["mmr_before"]) if after is not None and lf["mmr_before"] is not None else None,
+                    "rank_before": self._rank(lf["playlist"], lf["mmr_before"]),
+                    "rank_after": self._rank(lf["playlist"], after),
+                    "seconds_left": max(0, round(self.postgame_until - now)),
+                }
+
+            players = None
+            src = m if m is not None else None
+            if src is not None:
+                key = playlist_key(src["playlist"])
+                rows = []
+                for p in src["players"].values():
+                    if p.get("present") is False and not src.get("ended"):
+                        continue
+                    r = self.remote_mmr.get(p["id"] or "", {})
+                    entry = r.get(key) if key else None
+                    pmmr = entry["mmr"] if entry else None
+                    if p["is_me"] and pmmr is None:
+                        pmmr = my_mmr
+                    enc = src["encounters"].get(p["id"] or "")
+                    rows.append({
+                        "name": p["name"], "team": p["team"], "is_me": p["is_me"], "bot": p["bot"],
+                        "mate": src["my_team"] is not None and p["team"] == src["my_team"],
+                        "platform": (p["id"] or "bot:").split(":")[0],
+                        "score": p.get("score"), "goals": p.get("goals"),
+                        "mmr": pmmr, "rank": self._rank(src["playlist"], pmmr),
+                        "other_modes": {k: round(v["mmr"]) for k, v in r.items() if k != key},
+                        "encounters": enc,
+                    })
+                rows.sort(key=lambda x: (x["team"] if x["team"] is not None else 9, -(x["score"] or 0)))
+                players = {"rows": rows, "my_team": src["my_team"],
+                           "playlist": {"id": src["playlist"], "name": playlist_name(src["playlist"])}}
+
+            session = None
+            if self.account:
+                hist = self.store.mmr_history(self.account["id"], pl, since=self.session_start - 6 * 3600) \
+                    if pl is not None else []
+                recent = self._derived_stats()["session"][:8]
+                session = {
+                    "history": [round(h["mmr"]) for h in hist][-40:],
+                    "matches": [{
+                        "result": x["result"], "score_my": x["score_my"], "score_opp": x["score_opp"],
+                        "playlist": playlist_name(x["playlist"]),
+                        "delta": round(x["mmr_after"] - x["mmr_before"])
+                        if x["mmr_after"] is not None and x["mmr_before"] is not None else None,
+                        "exact": bool(x["mmr_exact"]), "at": x["ended_at"],
+                    } for x in recent],
+                }
+
+            return {**base, "visible": visible, "ingame": ingame, "postgame": postgame,
+                    "players": players, "session_view": session}
