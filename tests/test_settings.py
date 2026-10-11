@@ -290,6 +290,8 @@ class TestSettingsWindow(unittest.TestCase):
         w.rm_key.setText("  ma-cle  ")
         w._preview("players")
         ov["x"].setValue(40)  # l'aperçu suit le réglage en direct
+        ov["style"].setCurrentIndex(1)  # minimal
+        ov["opacity"].setValue(60)
         w._save()
 
         out = saved[-1]
@@ -302,6 +304,13 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(out["remote_mmr"]["api_key"], "ma-cle")
         self.assertEqual(previews[0][0], "Joueurs (Tab)")
         self.assertEqual(previews[-1][1]["players"]["x"], 40)
+        self.assertEqual(out["overlays"]["players"]["style"], "minimal")
+        self.assertEqual(out["overlays"]["players"]["opacity"], 0.6)
+        self.assertEqual(previews[-1][1]["players"]["style"], "minimal")
+        self.assertEqual(previews[-1][1]["players"]["opacity"], 0.6)
+        # Par défaut : barres compactes, en partie en bas à gauche (zone libre du HUD du jeu)
+        self.assertEqual(out["overlays"]["ingame"]["style"], "compact")
+        self.assertEqual(out["overlays"]["ingame"]["anchor"], "bottom-left")
 
     def test_pad_status_shows_live_buttons(self):
         from rloverlay.settings import SettingsWindow

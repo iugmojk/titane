@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, __version__
 from . import config as config_mod
-from .config import ACTION_LABELS, ANCHOR_LABELS, ANCHORS, OVERLAY_LABELS
+from .config import ACTION_LABELS, ANCHOR_LABELS, ANCHORS, OVERLAY_LABELS, STYLE_LABELS, STYLES
 from .gamepad import binding_label
 
 # Démo affichée par le bouton « Aperçu » de chaque overlay
@@ -296,11 +296,21 @@ class SettingsWindow(QWidget):
             scale.setSingleStep(5)
             scale.setSuffix(" %")
             scale.setValue(int(round(float(c.get("scale", 1.0)) * 100)))
+            style = QComboBox()
+            for st in STYLES:
+                style.addItem(STYLE_LABELS[st], st)
+            style.setCurrentIndex(STYLES.index(c.get("style")) if c.get("style") in STYLES else 0)
+            opacity = QSpinBox()
+            opacity.setRange(15, 100)
+            opacity.setSingleStep(5)
+            opacity.setSuffix(" %")
+            opacity.setValue(int(round(float(c.get("opacity", 1.0)) * 100)))
             prev = QPushButton("Aperçu")
             prev.clicked.connect(lambda _=False, k=key: self._preview(k))
-            w = {"enabled": en, "anchor": anchor, "x": x, "y": y, "scale": scale}
+            w = {"enabled": en, "anchor": anchor, "x": x, "y": y, "scale": scale, "style": style,
+                 "opacity": opacity}
             self.ov_widgets[key] = w
-            for wd in (anchor, x, y, scale):
+            for wd in (anchor, x, y, scale, style, opacity):
                 sig = wd.currentIndexChanged if isinstance(wd, QComboBox) else wd.valueChanged
                 sig.connect(lambda *_a, k=key: self._live_preview(k))
 
@@ -310,14 +320,18 @@ class SettingsWindow(QWidget):
             head.addWidget(prev)
             grid = QGridLayout()
             grid.setHorizontalSpacing(10)
-            grid.addWidget(label("Position", "hint"), 0, 0)
-            grid.addWidget(anchor, 0, 1, 1, 3)
-            grid.addWidget(label("Décalage X", "hint"), 1, 0)
-            grid.addWidget(x, 1, 1)
-            grid.addWidget(label("Décalage Y", "hint"), 1, 2)
-            grid.addWidget(y, 1, 3)
-            grid.addWidget(label("Taille", "hint"), 2, 0)
-            grid.addWidget(scale, 2, 1)
+            grid.addWidget(label("Style", "hint"), 0, 0)
+            grid.addWidget(style, 0, 1, 1, 3)
+            grid.addWidget(label("Position", "hint"), 1, 0)
+            grid.addWidget(anchor, 1, 1, 1, 3)
+            grid.addWidget(label("Décalage X", "hint"), 2, 0)
+            grid.addWidget(x, 2, 1)
+            grid.addWidget(label("Décalage Y", "hint"), 2, 2)
+            grid.addWidget(y, 2, 3)
+            grid.addWidget(label("Taille", "hint"), 3, 0)
+            grid.addWidget(scale, 3, 1)
+            grid.addWidget(label("Opacité", "hint"), 3, 2)
+            grid.addWidget(opacity, 3, 3)
             cards.append(card(head, grid))
 
         self.postgame_secs = QSpinBox()
@@ -327,8 +341,9 @@ class SettingsWindow(QWidget):
         row = QHBoxLayout()
         row.addWidget(label("Durée de l'écran de fin de partie", "h2"), 1)
         row.addWidget(self.postgame_secs)
-        intro = label("Choisis où chaque overlay apparaît. « Aperçu » l'affiche quelques secondes par-dessus "
-                      "ton écran avec de fausses données, même sans le jeu ; il suit tes réglages en direct.", "hint")
+        intro = label("Choisis le style, la place et l'opacité de chaque overlay. « Compact » et « Minimal » tiennent "
+                      "sur une ligne pour ne pas gêner le jeu. « Aperçu » affiche l'overlay quelques secondes par-dessus "
+                      "ton écran avec de fausses données, même sans le jeu, et suit tes réglages en direct.", "hint")
         return scroll_page(intro, *cards, card(row))
 
     def _page_bindings(self) -> QWidget:
@@ -453,7 +468,8 @@ class SettingsWindow(QWidget):
 
     def _layout_from_form(self) -> dict:
         return {k: {"anchor": w["anchor"].currentData(), "x": w["x"].value(), "y": w["y"].value(),
-                    "scale": w["scale"].value() / 100.0} for k, w in self.ov_widgets.items()}
+                    "scale": w["scale"].value() / 100.0, "style": w["style"].currentData(),
+                    "opacity": w["opacity"].value() / 100.0} for k, w in self.ov_widgets.items()}
 
     def _preview(self, key: str) -> None:
         self._previewing = key
@@ -515,7 +531,8 @@ class SettingsWindow(QWidget):
         cfg = copy.deepcopy(self.cfg)
         for k, w in self.ov_widgets.items():
             cfg["overlays"][k].update(enabled=w["enabled"].isChecked(), anchor=w["anchor"].currentData(),
-                                      x=w["x"].value(), y=w["y"].value(), scale=w["scale"].value() / 100.0)
+                                      x=w["x"].value(), y=w["y"].value(), scale=w["scale"].value() / 100.0,
+                                      style=w["style"].currentData(), opacity=w["opacity"].value() / 100.0)
         cfg["postgame_seconds"] = self.postgame_secs.value()
         for a, w in self.bind_widgets.items():
             cfg["bindings"][a] = {"key": w["key"].vk, "key_label": w["key"].key_label, "pad": w["pad"].pad,

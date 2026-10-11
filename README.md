@@ -24,10 +24,19 @@ touche ou un bouton de manette, historique.
 
 | Page | Contenu |
 |---|---|
-| Overlays | activer / désactiver chaque overlay, position (9 ancres + décalage X/Y), taille, bouton « Aperçu » qui l'affiche quelques secondes avec de fausses données et suit les réglages en direct |
+| Overlays | pour chaque overlay : activé ou non, **style** (Compact, Minimal, Carte), position (9 ancres + décalage X/Y), taille, **opacité**, bouton « Aperçu » qui l'affiche quelques secondes avec de fausses données et suit les réglages en direct |
 | Touches & manette | pour « Afficher les joueurs », « Afficher la session » et « Masquer / afficher tout » : une touche clavier et / ou un bouton de manette (DualSense : Croix, Rond, pavé tactile, croix directionnelle…), mode « Maintenir » ou « Appuyer pour basculer » |
 | MMR des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
 | Général | casual comptées ou non, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
+
+### Styles
+
+- **Compact** (par défaut) : une ligne, fond discret. Exemple en partie : `1 103 · Champion I · II | div +24 · Champ II +92 | 5V 3D 🔥3V +27`.
+- **Minimal** : même contenu, sans fond, texte avec ombre portée (façon HUD esport).
+- **Carte** : panneau détaillé (courbe de MMR, liste des parties, etc.).
+
+Par défaut, tout est rangé là où le HUD de Rocket League laisse de la place : en partie en bas à gauche,
+fin de partie en bandeau sous le tableau des scores, joueurs à droite, session à gauche.
 
 Par défaut : `Tab` **ou le pavé tactile** (maintenus) montrent les joueurs, comme le tableau des scores du
 jeu ; `F8` masque tout.
