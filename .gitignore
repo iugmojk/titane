@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+# Logos de rang : images de Psyonix, ne jamais les committer
+ranks/
+*.db
+.claude/

@@ -1,0 +1,152 @@
+"""Configuration utilisateur, stockée dans %APPDATA%\\RLOverlay\\config.json."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+
+from . import APP_NAME
+
+CONFIG_VERSION = 2
+
+# Serveur MMR de l'ami qui a autorisé son utilisation (une clé API personnelle est requise)
+DEFAULT_REMOTE_URL = "http://vps-5d4cfceb.vps.ovh.net:6102"
+
+ANCHORS = ["top-left", "top-center", "top-right", "middle-left", "center", "middle-right",
+           "bottom-left", "bottom-center", "bottom-right"]
+ANCHOR_LABELS = {
+    "top-left": "En haut à gauche", "top-center": "En haut au centre", "top-right": "En haut à droite",
+    "middle-left": "Au milieu à gauche", "center": "Au centre", "middle-right": "Au milieu à droite",
+    "bottom-left": "En bas à gauche", "bottom-center": "En bas au centre", "bottom-right": "En bas à droite",
+}
+OVERLAY_LABELS = {
+    "ingame": "En partie",
+    "postgame": "Fin de partie",
+    "players": "Joueurs de la partie",
+    "session": "Session (freeplay)",
+}
+ACTION_LABELS = {
+    "players": "Afficher les joueurs",
+    "session": "Afficher la session",
+    "hide_all": "Masquer / afficher tout",
+}
+
+DEFAULTS: dict = {
+    "config_version": CONFIG_VERSION,
+    # API de stats officielle de Rocket League (activée via TAStatsAPI.ini)
+    "statsapi_host": "127.0.0.1",
+    "statsapi_port": 49123,
+    # Laisser vide = détection automatique de Documents\My Games\Rocket League\TAGame\Logs\Launch.log
+    "launch_log_path": "",
+    # Compter aussi les parties casual dans les victoires / défaites / séries
+    "count_casual": True,
+    # Overlays : activé, position (ancre + décalage en px), taille
+    "overlays": {
+        "ingame": {"enabled": True, "anchor": "top-right", "x": 18, "y": 18, "scale": 1.0},
+        "postgame": {"enabled": True, "anchor": "top-center", "x": 0, "y": 140, "scale": 1.0},
+        "players": {"enabled": True, "anchor": "middle-right", "x": 18, "y": 0, "scale": 1.0},
+        "session": {"enabled": True, "anchor": "middle-left", "x": 18, "y": 0, "scale": 1.0},
+    },
+    "postgame_seconds": 25,
+    # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
+    "bindings": {
+        "players": {"key": 0x09, "key_label": "Tab", "pad": {"button": 14}, "mode": "hold"},
+        "session": {"key": 0, "key_label": "", "pad": None, "mode": "toggle"},
+        "hide_all": {"key": 0x77, "key_label": "F8", "pad": None, "mode": "toggle"},
+    },
+    # N'afficher les overlays que quand Rocket League est au premier plan
+    "only_when_game_focused": True,
+    # Écran utilisé (0 = principal)
+    "screen_index": 0,
+    "ui_scale": 1.0,
+    # Serveur MMR externe (optionnel, avec l'accord de son propriétaire et une clé API à toi)
+    "remote_mmr": {
+        "enabled": False,
+        "url": DEFAULT_REMOTE_URL,
+        "api_key": "",
+        "min_interval_sec": 15,
+        "cache_minutes": 10,
+        "timeout_sec": 6,
+    },
+}
+
+
+def data_dir() -> Path:
+    # RLOVERLAY_HOME permet de lancer une copie isolée (tests, simulateur)
+    override = os.environ.get("RLOVERLAY_HOME")
+    d = Path(override) if override else Path(os.environ.get("APPDATA") or str(Path.home())) / APP_NAME
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def config_path() -> Path:
+    return data_dir() / "config.json"
+
+
+def _merge(defaults: dict, user: dict) -> dict:
+    out = copy.deepcopy(defaults)
+    for k, v in user.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def migrate(user: dict) -> dict:
+    """Met à jour une config écrite par une ancienne version (sans perdre les choix faits)."""
+    user = copy.deepcopy(user)
+    if user.get("config_version", 1) < 2:
+        # v1 : overlays = {nom: bool}, touches à plat
+        ov = user.get("overlays")
+        if isinstance(ov, dict):
+            user["overlays"] = {k: ({"enabled": v} if isinstance(v, bool) else v) for k, v in ov.items()}
+        b = user.setdefault("bindings", {})
+        if "players_hotkey_vk" in user:
+            b.setdefault("players", {}).update(key=user.pop("players_hotkey_vk"),
+                                               key_label=user.pop("players_hotkey_label", ""))
+        if "toggle_hotkey_vk" in user:
+            b.setdefault("hide_all", {}).update(key=user.pop("toggle_hotkey_vk"),
+                                                key_label=user.pop("toggle_hotkey_label", ""))
+        r = user.get("remote_mmr")
+        if isinstance(r, dict) and not r.get("url"):
+            r["url"] = DEFAULT_REMOTE_URL
+        user["config_version"] = 2
+    return user
+
+
+def load() -> dict:
+    p = config_path()
+    user: dict = {}
+    if p.exists():
+        try:
+            user = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            # Config illisible : on la garde de côté et on repart des valeurs par défaut
+            p.replace(p.with_suffix(".broken.json"))
+    cfg = _merge(DEFAULTS, migrate(user))
+    save(cfg)  # écrit les nouvelles clés par défaut pour que l'utilisateur les voie
+    return cfg
+
+
+def save(cfg: dict) -> None:
+    p = config_path()
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(p)
+
+
+def default_launch_log() -> Path | None:
+    """Cherche Launch.log dans Documents (y compris Documents redirigé vers OneDrive)."""
+    home = Path.home()
+    candidates = [
+        home / "Documents" / "My Games" / "Rocket League" / "TAGame" / "Logs" / "Launch.log",
+        home / "OneDrive" / "Documents" / "My Games" / "Rocket League" / "TAGame" / "Logs" / "Launch.log",
+    ]
+    existing = [c for c in candidates if c.exists()]
+    if not existing:
+        return None
+    # Le plus récemment modifié = celui que le jeu utilise vraiment
+    return max(existing, key=lambda c: c.stat().st_mtime)

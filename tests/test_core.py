@@ -1,0 +1,247 @@
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from rloverlay.engine import Engine
+from rloverlay.launchlog import LogEvent, LogParser, normalize_primary_id
+from rloverlay.ranks import RankTable, mu_to_mmr
+from rloverlay.remote_mmr import parse_players_response
+from rloverlay.statsapi import JsonStreamFramer, decode_envelope
+from rloverlay.store import Store
+
+ME = "Epic|aaaabbbbccccdddd0000111122223333|0"
+ME_ID = "epic:aaaabbbbccccdddd0000111122223333"
+
+LOG_SAMPLE = """Log: Log file open, 09/10/2026 20:43:58
+Log: Command line: -AUTH_LOGIN=unused -AUTH_PASSWORD=secretsecret -AUTH_TYPE=exchangecode -epicusername=VtIrad -epicuserid=AAAABBBBCCCCDDDD0000111122223333 -epiclocale=fr
+[0019.06] Party: HandleLocalPlayerLoginStatusChanged PlayerName=VtIrad PlayerID=Epic|aaaabbbbccccdddd0000111122223333|0 LoginStatus=LS_LoggedIn IsPrimary=True IsInParty=False
+[2864.66] Matchmaking: OnlineGameMatchmaking_X::RecordStart
+[2864.66] Matchmaking: Pre-divide PartyLeaderMMR: 50.1456
+[2864.66] Matchmaking: Post-divide PartyLeaderMMR: 50.1456
+[2864.66] Matchmaking: PartyLeaderTier=(16)
+[2864.66] Matchmaking: StartMatchmaking at 2026-10-09 19:31:42 in EU9,EU5,EU7,EU3,EU1 for playlists 11 on game server
+[2864.66] Matchmaking: Creating RPC_StartMatchmaking_X
+[2864.66] Matchmaking: PreferredRegions.Length=(5) PreferredPlaylists.Length=(1) Party.GetOrderedPartyMemberIDs().Length=(1)
+[3322.98] Party: Ranked Game Finished, Clear party member server
+"""
+
+
+def parse_all(text):
+    p = LogParser()
+    out = []
+    for ln in text.splitlines():
+        out += p.feed(ln)
+    return out + p.finish()
+
+
+class TestLog(unittest.TestCase):
+    def test_parse(self):
+        evs = parse_all(LOG_SAMPLE)
+        kinds = [e.kind for e in evs]
+        self.assertEqual(kinds, ["account", "account", "mmr", "ranked_finished"])
+        self.assertEqual(evs[0].data, {"id": ME_ID, "name": "VtIrad"})
+        self.assertEqual(evs[1].data["id"], ME_ID)
+        mmr = evs[2].data
+        self.assertEqual(mmr["playlist"], 11)
+        self.assertEqual(mmr["tier"], 16)
+        self.assertEqual(mmr["party_size"], 1)
+        self.assertAlmostEqual(mmr["mu"], 50.1456)
+        # Heure UTC de la recherche
+        self.assertEqual(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(mmr["at"])), "2026-10-09 19:31:42")
+
+    def test_never_keeps_password(self):
+        for e in parse_all(LOG_SAMPLE):
+            self.assertNotIn("secret", json.dumps(e.data))
+
+    def test_party_without_size_line(self):
+        txt = "\n".join(LOG_SAMPLE.splitlines()[:8])  # coupé avant la ligne du groupe
+        evs = [e for e in parse_all(txt) if e.kind == "mmr"]
+        self.assertEqual(len(evs), 1)
+        self.assertIsNone(evs[0].data["party_size"])
+
+    def test_primary_id(self):
+        self.assertEqual(normalize_primary_id(ME), ME_ID)
+        self.assertEqual(normalize_primary_id("Steam|7656119|0"), "steam:7656119")
+        self.assertEqual(normalize_primary_id("PS4|123|0"), "psn:123")
+        self.assertIsNone(normalize_primary_id("Unknown|0|0"))
+        self.assertIsNone(normalize_primary_id(None))
+
+
+class TestStream(unittest.TestCase):
+    def test_framer_split_and_concat(self):
+        a = json.dumps({"Event": "UpdateState", "Data": json.dumps({"MatchGuid": "X", "Players": []})})
+        b = json.dumps({"Event": "MatchEnded", "Data": json.dumps({"WinnerTeamNum": 1})})
+        raw = a + b
+        f = JsonStreamFramer()
+        got = f.feed(raw[:10]) + f.feed(raw[10:len(a) + 5]) + f.feed(raw[len(a) + 5:])
+        envs = [decode_envelope(o) for o in got]
+        self.assertEqual([e[0] for e in envs], ["UpdateState", "MatchEnded"])
+        self.assertEqual(envs[1][1], {"WinnerTeamNum": 1})
+
+
+class TestRanks(unittest.TestCase):
+    def test_mu(self):
+        self.assertEqual(mu_to_mmr(50.1456), 1103)
+
+    def test_info(self):
+        r = RankTable().info("2v2", 1103)
+        self.assertEqual(r["name"], "Champion I")
+        self.assertEqual(r["division"], "II")
+        self.assertEqual(r["next_rank"], "Champion II")
+        self.assertEqual(r["next_rank_in"], 92)
+        self.assertEqual(r["next_division_in"], 24)
+        self.assertEqual(RankTable().info("2v2", 2000)["name"], "Supersonic Legend")
+        self.assertIsNone(RankTable().info("2v2", 2000)["next_rank"])
+        self.assertIsNone(RankTable().info("Heatseeker", 900))
+
+
+class TestRemoteParse(unittest.TestCase):
+    ids = ["epic:abc", "steam:42"]
+
+    def test_dict_by_id(self):
+        payload = {"ok": True, "data": {"epic:abc": {"playlists": {"2v2": {"mmr": 1012, "tier": 15}, "1v1": 768}},
+                                        "steam:42": {"Ranked Doubles 2v2": 1200}}}
+        r = parse_players_response(payload, self.ids)
+        self.assertEqual(r["epic:abc"]["2v2"]["mmr"], 1012)
+        self.assertEqual(r["epic:abc"]["1v1"]["mmr"], 768)
+        self.assertEqual(r["steam:42"]["2v2"]["mmr"], 1200)
+
+    def test_list_of_players(self):
+        payload = {"ok": True, "data": {"players": [
+            {"platform": "Epic", "id": "ABC", "skills": [{"playlist": 11, "mmr": 1100.5}, {"playlist": 10, "mu": 33.4}]},
+            {"id": "steam:42", "error": "not found"},
+        ]}}
+        r = parse_players_response(payload, self.ids)
+        self.assertEqual(r["epic:abc"]["2v2"]["mmr"], 1100.5)
+        self.assertEqual(r["epic:abc"]["1v1"]["mmr"], 768)
+        self.assertNotIn("steam:42", r)
+
+
+def upd(guid, players, score=(0, 0), ot=False):
+    return {"MatchGuid": guid, "Players": players,
+            "Game": {"Teams": [{"TeamNum": 0, "Score": score[0]}, {"TeamNum": 1, "Score": score[1]}],
+                     "TimeSeconds": 120, "bOvertime": ot, "Arena": "Stadium_P"}}
+
+
+def pl(name, pid, team, shortcut, score=0):
+    return {"Name": name, "PrimaryId": pid, "TeamNum": team, "Shortcut": shortcut, "Score": score}
+
+
+ROSTER = [pl("VtIrad", ME, 0, 1, 300), pl("Mate", "Steam|111|0", 0, 2, 200),
+          pl("Opp1", "Epic|e1|0", 1, 3, 250), pl("Opp2", "PS4|999|0", 1, 4, 100)]
+
+
+class TestEngine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "t.db")
+        self.cfg = {"count_casual": True, "postgame_seconds": 25,
+                    "overlays": {"ingame": True, "postgame": True, "session": True, "players": True}}
+        self.e = Engine(self.store, RankTable(), self.cfg)
+        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "VtIrad"}), False)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def queue(self, mu, playlist=11, party=1):
+        self.e.on_log_event(LogEvent("mmr", {"mu": mu, "tier": 16, "playlist": playlist, "at": time.time(),
+                                             "party_size": party}), False)
+
+    def play(self, guid, winner, score):
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": guid})
+        self.e.on_stats_event("UpdateState", upd(guid, ROSTER))
+        self.e.on_stats_event("UpdateState", upd(guid, ROSTER, score))
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": winner})
+
+    def test_full_match_flow(self):
+        self.queue(50.1456)  # 1103
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))
+        v = self.e.view()
+        self.assertTrue(v["visible"]["ingame"])
+        self.assertEqual(v["playlist"]["name"], "2v2 classé")
+        self.assertEqual(v["mmr"], 1103)
+        self.assertEqual(v["rank"]["name"], "Champion I")
+
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER, (3, 1)))
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        v = self.e.view()
+        self.assertTrue(v["visible"]["postgame"])
+        self.assertFalse(v["visible"]["ingame"])
+        pg = v["postgame"]
+        self.assertEqual((pg["result"], pg["score_my"], pg["score_opp"]), ("W", 3, 1))
+        self.assertEqual(pg["delta"], 9)  # estimation par défaut
+        self.assertFalse(pg["exact"])
+
+        # Recherche suivante : le log donne le vrai MMR -> l'estimation est corrigée
+        self.queue(50.6)  # 1112
+        pg = self.e.view()["postgame"]
+        self.assertTrue(pg["exact"])
+        self.assertEqual(pg["delta"], 9)
+        self.assertEqual(pg["mmr_after"], 1112)
+        self.assertEqual(self.e.view()["streak"], {"type": "W", "count": 1})
+        self.assertEqual(self.e.view()["session"]["wins"], 1)
+
+    def test_overtime_goal_score_fix(self):
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("G9", ROSTER, (2, 2), ot=True))
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 1})
+        pg = self.e.view()["postgame"]
+        self.assertEqual((pg["result"], pg["score_my"], pg["score_opp"]), ("L", 2, 3))
+
+    def test_streak_and_encounters(self):
+        for i, (w, s) in enumerate([(0, (2, 0)), (1, (0, 1)), (1, (1, 4))]):
+            self.queue(50 - i * 0.4)
+            self.play(f"G{i}", w, s)
+        v = self.e.view()
+        self.assertEqual(v["streak"], {"type": "L", "count": 2})
+        self.assertEqual((v["session"]["wins"], v["session"]["losses"]), (1, 2))
+
+        self.queue(49)
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": "G-new"})
+        self.e.on_stats_event("UpdateState", upd("G-new", ROSTER))
+        self.e.set_players_key(True)
+        v = self.e.view()
+        self.assertTrue(v["visible"]["players"])
+        rows = {r["name"]: r for r in v["players"]["rows"]}
+        self.assertEqual(rows["Opp1"]["encounters"]["against"], 3)
+        self.assertEqual(rows["Opp1"]["encounters"]["against_wins"], 1)
+        self.assertEqual(rows["Mate"]["encounters"]["with"], 3)
+        self.assertIsNone(rows["Opp1"]["mmr"])  # pas de serveur externe
+        self.assertEqual(rows["VtIrad"]["mmr"], 1080)
+
+    def test_party_mmr_ignored(self):
+        self.queue(50.0)
+        self.queue(70.0, party=2)
+        self.assertEqual(self.e.view()["mmr"], 1100)
+
+    def test_freeplay_and_abandon(self):
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER, (0, 2)))
+        # Retour direct en freeplay (partie quittée) -> abandon enregistré
+        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        v = self.e.view()
+        self.assertEqual(v["postgame"]["result"], "A")
+        self.assertEqual(v["streak"], {"type": "L", "count": 1})
+        self.e.postgame_until = 0
+        self.e.tick()
+        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        v = self.e.view()
+        self.assertEqual(v["phase"], "freeplay")
+        self.assertTrue(v["visible"]["session"])
+
+    def test_remote_mmr(self):
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))
+        self.e.on_remote_result({"epic:e1": {"2v2": {"mmr": 1180}, "1v1": {"mmr": 900}}}, None)
+        self.e.set_players_key(True)
+        rows = {r["name"]: r for r in self.e.view()["players"]["rows"]}
+        self.assertEqual(rows["Opp1"]["mmr"], 1180)
+        self.assertEqual(rows["Opp1"]["rank"]["name"], "Champion I")
+        self.assertEqual(rows["Opp1"]["other_modes"], {"1v1": 900})
+
+
+if __name__ == "__main__":
+    unittest.main()
