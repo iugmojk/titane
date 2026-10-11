@@ -36,9 +36,11 @@ PLAYLIST_ALIASES = {
     "dropshot": "Dropshot", "29": "Dropshot",
     "snow day": "Snow Day", "snowday": "Snow Day", "30": "Snow Day",
 }
-VALUE_KEYS = ("mmr", "rating", "skill", "value", "skill_rating", "skillrating")
+# Pas de "skill" : dans le bloc "leaderboard" du serveur, c'est l'ID du mode (11), pas un MMR
+VALUE_KEYS = ("mmr", "rating", "skill_rating", "skillrating")
 MU_KEYS = ("mu",)
-ID_KEYS = ("id", "player_id", "playerid", "platform_id", "platformid", "primary_id", "primaryid", "key")
+ID_KEYS = ("id", "player_id", "playerid", "platformuserid", "platform_user_id", "platform_id", "platformid",
+           "primary_id", "primaryid", "key")
 
 
 def _alias(v: Any) -> str | None:
@@ -72,6 +74,8 @@ def _entry(v: Any) -> dict | None:
     if not isinstance(v, dict):
         return None
     low = {str(k).lower(): val for k, val in v.items()}
+    if low.get("played") is False:
+        return None  # mode jamais joué : le serveur renvoie « Unranked, 100 MMR », pas une vraie valeur
     mmr = None
     for k in VALUE_KEYS:
         if isinstance(low.get(k), (int, float)) and not isinstance(low.get(k), bool):
@@ -141,6 +145,13 @@ def parse_players_response(payload: Any, requested: list[str]) -> dict[str, dict
             return
         if isinstance(node, dict):
             low = {str(k).lower(): v for k, v in node.items()}
+            # Format réel du serveur : {"player": {"platform": "epic", "platformUserId": "…"}, "ranks": […]}
+            ident = low.get("player")
+            if isinstance(ident, dict):
+                il = {str(k).lower(): v for k, v in ident.items()}
+                uid = il.get("platformuserid") or il.get("id")
+                if isinstance(il.get("platform"), str) and isinstance(uid, str):
+                    consider(_norm_id(f"{il['platform']}:{uid}"), node)
             for ik in ID_KEYS:
                 pid = _norm_id(low.get(ik))
                 if pid is None and isinstance(low.get(ik), str) and isinstance(low.get("platform"), str):

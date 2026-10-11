@@ -115,6 +115,28 @@ class RankTable:
     def has(self, key: str | None) -> bool:
         return key in self.tables
 
+    def info_exact(self, key: str | None, mmr: float | None, tier_name: str | None,
+                   division_name: str | None) -> dict | None:
+        """Rang tel que donné par le serveur MMR (« Champion I », « Division III »), complété par nos
+        seuils estimés pour les distances. Repli sur info() si le nom n'est pas reconnu."""
+        tier = server_tier_index(tier_name)
+        if tier is None:
+            return self.info(key, mmr)
+        base = self.info(key, mmr) if mmr is not None else None
+        div = server_division(division_name)
+        out = {
+            "tier": tier, "name": TIER_NAMES[tier], "family": TIER_FAMILY[tier], "division": div,
+            "next_division_in": None, "next_rank": TIER_NAMES[tier + 1] if tier < 22 else None,
+            "next_rank_in": None, "prev_rank_margin": None, "progress": None, "exact": True,
+        }
+        if base and base["tier"] == tier:
+            # Nos seuils sont d'accord avec le serveur : les distances sont fiables
+            out.update(progress=base["progress"], next_rank_in=base["next_rank_in"],
+                       prev_rank_margin=base["prev_rank_margin"])
+            if base["division"] == div:
+                out["next_division_in"] = base["next_division_in"]
+        return out
+
     def info(self, key: str | None, mmr: float | None, tier_hint: int | None = None) -> dict | None:
         """Rang, division et MMR restant avant la prochaine division / le prochain rang."""
         if mmr is None or key not in self.tables:
@@ -150,3 +172,31 @@ class RankTable:
             out["next_division_in"] = max(0, math.ceil(nxt - mmr))
             out["progress"] = round(min(1.0, max(0.0, (mmr - lo) / width)), 3)
         return out
+
+
+SERVER_TIER_NAMES = [
+    "Unranked",
+    "Bronze I", "Bronze II", "Bronze III", "Silver I", "Silver II", "Silver III",
+    "Gold I", "Gold II", "Gold III", "Platinum I", "Platinum II", "Platinum III",
+    "Diamond I", "Diamond II", "Diamond III", "Champion I", "Champion II", "Champion III",
+    "Grand Champion I", "Grand Champion II", "Grand Champion III", "Supersonic Legend",
+]
+
+
+def server_tier_index(name: str | None) -> int | None:
+    """« Champion I » (nom anglais renvoyé par le serveur) -> 16."""
+    if not isinstance(name, str):
+        return None
+    n = " ".join(name.split()).lower()
+    for i, t in enumerate(SERVER_TIER_NAMES):
+        if t.lower() == n:
+            return i
+    return None
+
+
+def server_division(name: str | None) -> str | None:
+    """« Division III » -> « III »."""
+    if not isinstance(name, str):
+        return None
+    last = name.strip().split()[-1].upper() if name.strip() else ""
+    return last if last in DIVISION_NAMES else None

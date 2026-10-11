@@ -35,11 +35,25 @@ jeu ; `F8` masque tout.
 ## MMR des autres joueurs
 
 Il vient du serveur d'un ami (celui qu'utilise RL Overlay Studio), avec son accord. Le serveur exige une
-**clé API personnelle** (`X-API-Key`) : demande la tienne au propriétaire, colle-la dans
-Paramètres → MMR des joueurs, coche « Récupérer le MMR des autres joueurs » et clique sur « Tester ».
+**clé API** (`X-API-Key`), à saisir dans Paramètres → MMR des joueurs (puis « Tester la connexion »),
+ou à déposer dans `local.json` à la racine du projet (exclu de git) :
+
+```json
+{ "remote_mmr": { "enabled": true, "api_key": "rls_…" } }
+```
+
+Au lancement, l'app reprend cette clé si sa config n'en a pas encore (un choix fait dans les paramètres
+n'est jamais écrasé).
+
+Format réel (vérifié le 2026-10-11) : `GET /players?ids=epic:…,steam:…` →
+`data.players[] = {player: {platform, platformUserId}, ranks: [{playlistId, tier, division, mmr, played}]}`.
+Le rang et la division affichés pour les autres joueurs sont ceux du serveur ; un mode `played: false`
+(« Unranked, 100 MMR ») est traité comme sans MMR.
 
 - L'app s'identifie comme `RLOverlay/<version>` et n'envoie **qu'une requête groupée** quand les joueurs
-  de la partie changent (au plus une toutes les 15 s, cache de 10 min par joueur).
+  de la partie changent (au plus une toutes les 15 s, cache de 10 min par joueur). Si la requête groupée
+  échoue à cause d'un seul joueur invalide (`502 UPSTREAM_ERROR`), l'app interroge
+  `/player/{plateforme}/{id}` joueur par joueur ; une clé refusée (401/403) arrête tout de suite.
 - Ton propre MMR est redemandé quelques secondes après chaque match : l'écran de fin passe d'une
   estimation (`≈ +9`) au chiffre exact sans attendre la recherche suivante.
 - La première réponse réussie est enregistrée dans `%APPDATA%\RLOverlay\remote_sample.json`. Si le format

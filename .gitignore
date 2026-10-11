@@ -5,3 +5,4 @@ __pycache__/
 ranks/
 *.db
 .claude/
+local.json
