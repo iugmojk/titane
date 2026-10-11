@@ -45,6 +45,8 @@ class TestConfigMigration(unittest.TestCase):
     def test_load_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:
             os.environ["RLOVERLAY_HOME"] = d
+            saved_secrets = config_mod.LOCAL_SECRETS
+            config_mod.LOCAL_SECRETS = Path(d) / "absent.json"  # n'utilise pas le local.json du projet
             try:
                 Path(d, "config.json").write_text(json.dumps(V1), encoding="utf-8")
                 cfg = config_mod.load()
@@ -53,6 +55,7 @@ class TestConfigMigration(unittest.TestCase):
                 self.assertEqual(config_mod.load(), cfg)  # stable une fois migrée
             finally:
                 del os.environ["RLOVERLAY_HOME"]
+                config_mod.LOCAL_SECRETS = saved_secrets
 
 
 class TestGamepadAndBindings(unittest.TestCase):
@@ -196,6 +199,70 @@ class TestRemoteRealShape(unittest.TestCase):
             self.assertEqual(len(_RealShapeHandler.calls), 1)
         finally:
             srv.shutdown()
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+class TestRealServerFormat(unittest.TestCase):
+    """Réponse réelle du serveur MMR (anonymisée), capturée le 2026-10-11."""
+
+    def setUp(self):
+        from rloverlay.remote_mmr import parse_players_response
+
+        self.payload = json.loads((FIXTURES / "rls_players_response.json").read_text(encoding="utf-8"))
+        self.pid = "epic:0123456789abcdef0123456789abcdef"  # l'ID Epic est normalisé en minuscules
+        self.res = parse_players_response(self.payload, [self.pid])
+
+    def test_all_playlists(self):
+        r = self.res[self.pid]
+        self.assertEqual({k: v["mmr"] for k, v in r.items()},
+                         {"1v1": 740, "2v2": 1139, "3v3": 795, "Hoops": 628, "Rumble": 732,
+                          "Dropshot": 517, "Snow Day": 750})
+        self.assertEqual((r["2v2"]["tier"], r["2v2"]["division"]), ("Champion I", "Division III"))
+
+    def test_leaderboard_skill_is_not_mmr(self):
+        # Le bloc leaderboard contient "skill": 11 (ID du mode) : il ne doit jamais devenir un MMR
+        only_lb = {"data": {"players": [{"player": self.payload["data"]["players"][0]["player"],
+                                         "leaderboard": self.payload["data"]["players"][0]["leaderboard"]}]}}
+        from rloverlay.remote_mmr import parse_players_response
+
+        self.assertEqual(parse_players_response(only_lb, [self.pid]), {})
+
+    def test_never_played_mode_has_no_mmr(self):
+        from rloverlay.remote_mmr import parse_players_response
+
+        payload = {"ok": True, "data": {"players": [{"player": {"platform": "steam", "platformUserId": "1"},
+                   "ranks": [{"playlistId": 11, "tier": "Unranked", "division": "Division I", "mmr": 100,
+                              "played": False, "matchesPlayed": 0}]}]}}
+        self.assertEqual(parse_players_response(payload, ["steam:1"]), {})
+
+    def test_exact_rank_from_server(self):
+        from rloverlay.ranks import RankTable
+
+        r = RankTable().info_exact("2v2", 1139, "Champion I", "Division III")
+        self.assertEqual((r["name"], r["division"], r["next_rank"]), ("Champion I", "III", "Champion II"))
+        self.assertEqual(r["next_rank_in"], 56)
+        # Le serveur fait foi même si nos seuils estimés disent autre chose
+        r = RankTable().info_exact("2v2", 1070, "Champion I", "Division I")
+        self.assertEqual(r["name"], "Champion I")
+        self.assertIsNone(r["next_rank_in"])  # distances non fiables : on ne les invente pas
+        self.assertIsNone(RankTable().info_exact("2v2", None, "Inconnu", None))
+
+
+class TestLocalSecrets(unittest.TestCase):
+    def test_apply_only_when_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "local.json"
+            p.write_text(json.dumps({"remote_mmr": {"api_key": "rls_test"}}), encoding="utf-8")
+            cfg = config_mod._merge(config_mod.DEFAULTS, {})
+            self.assertTrue(config_mod.apply_local_secrets(cfg, p))
+            self.assertEqual(cfg["remote_mmr"]["api_key"], "rls_test")
+            self.assertTrue(cfg["remote_mmr"]["enabled"])
+            cfg["remote_mmr"].update(api_key="ma-cle", enabled=False)
+            self.assertFalse(config_mod.apply_local_secrets(cfg, p))  # choix existant conservé
+            self.assertEqual(cfg["remote_mmr"]["api_key"], "ma-cle")
+            self.assertFalse(config_mod.apply_local_secrets(cfg, Path(d) / "absent.json"))
 
 
 class TestSettingsWindow(unittest.TestCase):

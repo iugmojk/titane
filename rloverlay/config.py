@@ -127,8 +127,31 @@ def load() -> dict:
             # Config illisible : on la garde de côté et on repart des valeurs par défaut
             p.replace(p.with_suffix(".broken.json"))
     cfg = _merge(DEFAULTS, migrate(user))
+    apply_local_secrets(cfg, LOCAL_SECRETS)
     save(cfg)  # écrit les nouvelles clés par défaut pour que l'utilisateur les voie
     return cfg
+
+
+# Fichier du projet, exclu de git, pour déposer une clé API sans passer par la fenêtre de paramètres
+LOCAL_SECRETS = Path(__file__).resolve().parent.parent / "local.json"
+
+
+def apply_local_secrets(cfg: dict, path: Path) -> bool:
+    """Reprend la clé API de local.json si la config n'en a pas encore (sans écraser un choix existant)."""
+    if not path.exists() or cfg["remote_mmr"].get("api_key"):
+        return False
+    try:
+        local = json.loads(path.read_text(encoding="utf-8")).get("remote_mmr") or {}
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return False
+    key = str(local.get("api_key") or "").strip()
+    if not key:
+        return False
+    cfg["remote_mmr"]["api_key"] = key
+    cfg["remote_mmr"]["enabled"] = bool(local.get("enabled", True))
+    if local.get("url"):
+        cfg["remote_mmr"]["url"] = str(local["url"]).strip()
+    return True
 
 
 def save(cfg: dict) -> None:

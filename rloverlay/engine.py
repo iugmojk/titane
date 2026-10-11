@@ -487,13 +487,17 @@ class Engine:
                     pmmr = entry["mmr"] if entry else None
                     if p["is_me"] and pmmr is None:
                         pmmr = my_mmr
+                    if entry and entry.get("tier") and is_ranked(src["playlist"]):
+                        prank = self.ranks.info_exact(key, pmmr, entry.get("tier"), entry.get("division"))
+                    else:
+                        prank = self._rank(src["playlist"], pmmr)
                     enc = src["encounters"].get(p["id"] or "")
                     rows.append({
                         "name": p["name"], "team": p["team"], "is_me": p["is_me"], "bot": p["bot"],
                         "mate": src["my_team"] is not None and p["team"] == src["my_team"],
                         "platform": (p["id"] or "bot:").split(":")[0],
                         "score": p.get("score"), "goals": p.get("goals"),
-                        "mmr": pmmr, "rank": self._rank(src["playlist"], pmmr),
+                        "mmr": pmmr, "rank": prank,
                         "other_modes": {k: round(v["mmr"]) for k, v in r.items() if k != key},
                         "encounters": enc,
                     })

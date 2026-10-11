@@ -4,3 +4,4 @@ __pycache__/
 # Logos de rang : images de Psyonix, ne jamais les committer
 ranks/
 *.db
+local.json
