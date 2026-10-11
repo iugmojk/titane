@@ -148,6 +148,56 @@ class TestRemoteFetch(unittest.TestCase):
         self.assertIn("injoignable", str(ctx.exception))
 
 
+class _RealShapeHandler(BaseHTTPRequestHandler):
+    """Imite le serveur réel : /players en erreur 502 (vu dans les logs de RL Overlay Studio),
+    /player/{plateforme}/{id}?skills=… au format {"data": {"ranks": [{"playlistId", "mmr"}]}}."""
+
+    calls: list = []
+
+    def do_GET(self):  # noqa: N802
+        type(self).calls.append(self.path)
+        if self.headers.get("X-API-Key") != "cle":
+            code, body = 401, {"ok": False, "error": {"code": "MISSING_API_KEY", "message": "x"}}
+        elif self.path.startswith("/players"):
+            code, body = 502, {"ok": False, "error": {"code": "UPSTREAM_ERROR",
+                                                      "message": "psynet-bridge HTTP 502: GetPlayersSkills: InvalidPlayer: "}}
+        elif self.path.startswith("/player/epic/abc?skills=10,11,13"):
+            code, body = 200, {"ok": True, "data": {"ranks": [{"playlistId": 10, "mmr": 768, "tier": 9},
+                                                              {"playlistId": 11, "mmr": 1012, "tier": 15},
+                                                              {"playlistId": 13, "mmr": 794}],
+                                                    "leaderboard": {"11": {"rank": 4321}}}}
+        else:
+            code, body = 502, {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": "InvalidPlayer"}}
+        raw = json.dumps(body).encode()
+        self.send_response(code)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *a):
+        pass
+
+
+class TestRemoteRealShape(unittest.TestCase):
+    def test_batch_502_falls_back_to_single(self):
+        srv = HTTPServer(("127.0.0.1", 0), _RealShapeHandler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}"
+            r = fetch_players({"url": url, "api_key": "cle"}, ["epic:abc", "psn:999"])
+            self.assertEqual(r["epic:abc"]["2v2"]["mmr"], 1012)
+            self.assertEqual(r["epic:abc"]["1v1"]["mmr"], 768)
+            self.assertEqual(r["epic:abc"]["3v3"]["mmr"], 794)
+            self.assertNotIn("psn:999", r)  # joueur invalide : ignoré sans faire échouer les autres
+            self.assertTrue(_RealShapeHandler.calls[0].startswith("/players?ids="))
+            # Sans clé : refus immédiat, pas de rafale de requêtes joueur par joueur
+            _RealShapeHandler.calls.clear()
+            with self.assertRaises(RuntimeError):
+                fetch_players({"url": url}, ["epic:abc", "psn:999"])
+            self.assertEqual(len(_RealShapeHandler.calls), 1)
+        finally:
+            srv.shutdown()
+
+
 class TestSettingsWindow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

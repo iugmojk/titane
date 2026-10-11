@@ -225,14 +225,13 @@ class RemoteMmr(threading.Thread):
         return fetch_players(self.cfg, ids, self.sample_path)
 
 
-def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None) -> dict[str, dict]:
-    """Un appel groupé au serveur : {id_joueur: {'2v2': {'mmr': …}, …}}. Lève RuntimeError si refusé."""
-    base = str(cfg.get("url") or "").rstrip("/")
-    if not base:
-        raise RuntimeError("Adresse du serveur vide")
-    if not base.endswith("/players"):
-        base += "/players"
-    url = f"{base}?{urllib.parse.urlencode({'ids': ','.join(ids)}, safe=':,')}"
+class HttpError(RuntimeError):
+    def __init__(self, code: int, message: str):
+        super().__init__(f"HTTP {code} · {message}" if message else f"HTTP {code}")
+        self.code = code
+
+
+def _get_json(cfg: dict, url: str):
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if cfg.get("api_key"):
         headers["X-API-Key"] = str(cfg["api_key"]).strip()
@@ -247,16 +246,71 @@ def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None) ->
             detail = f"{err.get('code', '')} : {err.get('message', '')}".strip(" :")
         except (json.JSONDecodeError, AttributeError):
             pass
-        raise RuntimeError(f"HTTP {e.code} · {detail}") from None
+        raise HttpError(e.code, detail) from None
     except urllib.error.URLError as e:
         raise RuntimeError(f"Serveur injoignable : {e.reason}") from None
     payload = json.loads(body)
     if isinstance(payload, dict) and payload.get("ok") is False:
         err = payload.get("error") or {}
         raise RuntimeError(f"{err.get('code', 'erreur')} : {err.get('message', '')}"[:300])
+    return payload
+
+
+def _save_sample(sample_path: Path | None, payload) -> None:
     if sample_path is not None and not sample_path.exists():
         try:
             sample_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         except OSError:
             pass
-    return parse_players_response(payload, ids)
+
+
+# Modes demandés à l'adresse « un joueur » (1v1, 2v2, 3v3 classés)
+SINGLE_SKILLS = "10,11,13"
+MAX_SINGLE_CALLS = 6
+
+
+def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None) -> dict[str, dict]:
+    """{id_joueur: {'2v2': {'mmr': …}, …}}. Lève RuntimeError si le serveur refuse.
+
+    1. Requête groupée GET /players?ids=a,b,c (une seule requête pour toute la partie).
+    2. Si elle n'existe pas (404) ou si la réponse n'est pas comprise pour certains joueurs :
+       GET /player/{plateforme}/{id}?skills=10,11,13 pour chacun d'eux, format connu
+       {"data": {"ranks": [{"playlistId": 11, "mmr": 1103}, …]}}.
+    """
+    base = str(cfg.get("url") or "").rstrip("/")
+    if not base:
+        raise RuntimeError("Adresse du serveur vide")
+    for suffix in ("/players", "/player"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+    out: dict[str, dict] = {}
+    try:
+        payload = _get_json(cfg, f"{base}/players?{urllib.parse.urlencode({'ids': ','.join(ids)}, safe=':,')}")
+        _save_sample(sample_path, payload)
+        out = parse_players_response(payload, ids)
+    except HttpError as e:
+        if e.code in (401, 403):
+            raise  # clé absente ou refusée : inutile d'insister joueur par joueur
+    except (RuntimeError, ValueError):
+        pass  # réponse groupée en erreur ou illisible (ex. un joueur invalide) : on passe au cas par cas
+    missing = [i for i in ids if i not in out and ":" in i][:MAX_SINGLE_CALLS]
+    last_error: Exception | None = None
+    for pid in missing:
+        plat, raw_id = pid.split(":", 1)
+        url = (f"{base}/player/{urllib.parse.quote(plat, safe='')}/{urllib.parse.quote(raw_id, safe='')}"
+               f"?skills={SINGLE_SKILLS}")
+        try:
+            payload = _get_json(cfg, url)
+        except HttpError as e:
+            if e.code in (401, 403):
+                raise
+            last_error = e
+            continue
+        if sample_path is not None:
+            _save_sample(sample_path.with_name("remote_sample_player.json"), payload)
+        pls = _playlists_of(payload)
+        if pls:
+            out[pid] = pls
+    if not out and last_error is not None:
+        raise last_error
+    return out
