@@ -138,6 +138,44 @@
   kbd { font-family: var(--num); font-size: 10.5px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px;
         border-radius: 4px; color: var(--muted); }
 
+
+  /* --- styles « compact » et « minimal » (une ligne, discrets en jeu) ------------------------- */
+  .panel.show { opacity: var(--op, 1); }
+  :is(#ingame, #postgame, #players, #session):is(.st-compact, .st-minimal) {
+    width: auto; padding: 7px 12px 7px; border-radius: 10px; text-align: left; overflow: hidden; }
+  .st-minimal { background: transparent !important; border-color: transparent !important; box-shadow: none !important;
+                backdrop-filter: none !important; }
+  .st-minimal, .st-minimal * { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.75); }
+  .st-minimal .badge { filter: drop-shadow(0 1px 3px rgba(0,0,0,.9)); }
+  #postgame:is(.st-compact, .st-minimal)::before { display: none; }
+  #postgame.st-compact { border-left: 3px solid var(--rc, var(--accent)); }
+  .cx { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .cx .sep { width: 1px; align-self: stretch; margin: 3px 0; background: rgba(255,255,255,.16); }
+  .st-minimal .cx .sep { background: rgba(255,255,255,.4); }
+  .cx-mmr { font-family: var(--num); font-size: 21px; font-weight: 700; line-height: 1.05; }
+  .cx-sub { font-size: 12.5px; color: var(--muted); }
+  .cx-sub b { color: var(--text); font-weight: 650; }
+  .st-minimal .cx-sub { color: #dfe5f5; }
+  .cx-sub b.w, .cx b.w { color: var(--win); } .cx-sub b.l, .cx b.l { color: var(--loss); }
+  .cx-thin { height: 3px; margin-top: 6px; }
+  .cx-verdict { font-family: var(--num); font-weight: 700; font-size: 17px; letter-spacing: .07em; }
+  .cx-pill { font-family: var(--num); font-weight: 700; font-size: 13px; padding: 1px 8px; border-radius: 999px;
+             background: rgba(255,255,255,.08); }
+  .st-minimal .cx-pill { background: rgba(0,0,0,.35); }
+  #postgame:is(.st-compact, .st-minimal) .timer { height: 2px; }
+  .cx-team { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 3px solid var(--tc); }
+  .cx-team + .cx-team { margin-top: 7px; }
+  .cx-prow { display: grid; grid-template-columns: 22px 138px 46px auto; gap: 8px; align-items: center; font-size: 13px;
+             min-height: 25px; }
+  .cx-prow .nm { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #cfd6ea; }
+  .cx-prow.me .nm { color: #fff; }
+  .cx-prow .mm { font-family: var(--num); font-weight: 700; text-align: right; color: var(--text); }
+  .cx-prow .en { font-size: 11px; color: var(--muted); }
+  .st-minimal .cx-prow .en { color: #cfd6ea; }
+  .cx-spark { width: 230px; height: 30px; margin: 7px 0 5px; position: relative; }
+  .cx-spark svg { width: 100%; height: 100%; overflow: visible; }
+  .cx-spark .empty { font-size: 11px; color: var(--faint); }
+
   /* --- statut (petit bandeau en bas, si l'API n'est pas joignable) --------------------------- */
   #status { bottom: 14px; left: 50%; transform: translate(-50%, 6px); padding: 7px 12px; font-size: 12px; color: var(--muted);
             border-radius: 999px; }
@@ -251,6 +289,7 @@ function animateNumber(el, to) {
 }
 
 function renderIngame(s) {
+  if (styleOf(s, "ingame") !== "card") return renderIngameCompact(s);
   const r = s.rank, pl = (s.ingame && s.ingame.playlist) || s.playlist;
   const name = r ? `${r.name}${r.division ? `<small>Div ${r.division}</small>` : ""}` : (pl.ranked ? "Rang inconnu" : "MMR caché");
   const next = r && r.next_rank
@@ -269,6 +308,7 @@ function renderIngame(s) {
 }
 
 function renderPostgame(s) {
+  if (styleOf(s, "postgame") !== "card") return renderPostgameCompact(s);
   const p = s.postgame; if (!p) return;
   const V = { W: ["VICTOIRE", "w"], L: ["DÉFAITE", "l"], A: ["ABANDON", "a"] }[p.result] || ["FIN DE PARTIE", ""];
   const ra = p.rank_after, rb = p.rank_before;
@@ -293,11 +333,7 @@ function renderPostgame(s) {
       <div class="prog">${progress(ra)}</div>` : ""}
     <div class="stats">${sessionChip(s.session)}${streakChip(s.streak)}${deltaChip(s.session && s.session.mmr_delta)}</div>
     <div class="timer" id="pg-timer"></div>`;
-  const t = $("pg-timer");
-  if (t && p.seconds_left != null) {
-    t.style.transition = "none"; t.style.transform = "scaleX(1)";
-    requestAnimationFrame(() => { t.style.transition = `transform ${p.seconds_left}s linear`; t.style.transform = "scaleX(0)"; });
-  }
+  startTimer(p);
 }
 
 function encounterText(e) {
@@ -309,6 +345,7 @@ function encounterText(e) {
 }
 
 function renderPlayers(s) {
+  if (styleOf(s, "players") !== "card") return renderPlayersCompact(s);
   const P = s.players; if (!P) return;
   const teams = [0, 1].map((t) => P.rows.filter((r) => r.team === t));
   const order = P.my_team === 1 ? [1, 0] : [0, 1];
@@ -334,7 +371,7 @@ function renderPlayers(s) {
     ${order.map(block).join("")}<div class="foot">${foot}</div>`;
 }
 
-function sparkline(vals) {
+function sparkline(vals, labels = true) {
   if (!vals || vals.length < 2) return `<div class="empty">La courbe de MMR apparaîtra après quelques parties</div>`;
   const W = 300, H = 70, min = Math.min(...vals), max = Math.max(...vals), span = Math.max(10, max - min);
   const pts = vals.map((v, i) => [i / (vals.length - 1) * W, H - 6 - (v - min) / span * (H - 14)]);
@@ -347,8 +384,8 @@ function sparkline(vals) {
     <path d="${d} L ${W} ${H} L 0 ${H} Z" fill="url(#sg)"/>
     <path d="${d}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
     <circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${col}"/>
-    <text x="0" y="10" fill="var(--faint)" font-size="10" font-family="Bahnschrift, sans-serif">${fmt(max)}</text>
-    <text x="0" y="${H}" fill="var(--faint)" font-size="10" font-family="Bahnschrift, sans-serif">${fmt(min)}</text>
+    ${labels ? `<text x="0" y="10" fill="var(--faint)" font-size="10" font-family="Bahnschrift, sans-serif">${fmt(max)}</text>
+    <text x="0" y="${H}" fill="var(--faint)" font-size="10" font-family="Bahnschrift, sans-serif">${fmt(min)}</text>` : ""}
   </svg>`;
 }
 
@@ -358,6 +395,7 @@ function ago(ts) {
 }
 
 function renderSession(s) {
+  if (styleOf(s, "session") !== "card") return renderSessionCompact(s);
   const r = s.rank, sv = s.session_view || { history: [], matches: [] }, se = s.session || {};
   const total = (se.wins || 0) + (se.losses || 0);
   const wr = total ? Math.round(se.wins / total * 100) + " %" : "—";
@@ -386,13 +424,106 @@ function renderSession(s) {
   animateNumber($("se-mmr"), s.mmr);
 }
 
+
+/* --- styles compact / minimal -------------------------------------------------------------- */
+const styleOf = (s, k) => (((s.layout || {})[k] || {}).style) || DEFAULT_LAYOUT[k].style;
+const shortRank = (n) => String(n || "").replace("Grand Champion", "GC").replace("Supersonic Legend", "SSL")
+  .replace("Champion", "Champ").replace("Platine", "Plat").replace("Diamant", "Diam");
+function streakMini(st) {
+  if (!st || !st.type || !st.count) return "";
+  const w = st.type === "W";
+  const icon = st.count >= 3 ? (w ? `<span class="fire">🔥</span>` : "🧊") : "";
+  return `<span class="cx-sub">${icon}<b class="${w ? "w" : "l"}">${st.count}${w ? "V" : "D"}</b></span>`;
+}
+function rankLine(r, pl) {
+  if (r) return `${esc(r.name)}${r.division ? ` · ${r.division}` : ""}`;
+  return pl && pl.ranked ? "Rang inconnu" : esc(pl ? pl.name : "");
+}
+function thinBar(r) {
+  if (!r || r.progress == null) return "";
+  return `<div class="bar cx-thin" style="--rc:${FAMILY_COLOR(r.family)}"><i style="width:${r.progress * 100}%"></i></div>`;
+}
+function startTimer(p) {
+  const t = $("pg-timer");
+  if (t && p.seconds_left != null) {
+    t.style.transition = "none"; t.style.transform = "scaleX(1)";
+    requestAnimationFrame(() => { t.style.transition = `transform ${p.seconds_left}s linear`; t.style.transform = "scaleX(0)"; });
+  }
+}
+
+function renderIngameCompact(s) {
+  const r = s.rank, pl = (s.ingame && s.ingame.playlist) || s.playlist, se = s.session || {};
+  const next = r && r.next_rank
+    ? `<span class="sep"></span><span class="cx-sub">div <b class="num">+${r.next_division_in ?? "—"}</b> · ${esc(shortRank(r.next_rank))} <b class="num">+${r.next_rank_in ?? "—"}</b></span>` : "";
+  const d = se.mmr_delta;
+  $("ingame").innerHTML = `<div class="cx">${badge(r, 30)}
+      <div><div class="cx-mmr num"><span id="ig-mmr">${fmt(s.mmr)}</span></div><div class="cx-sub">${rankLine(r, pl)}</div></div>
+      ${next}<span class="sep"></span>
+      <span class="cx-sub"><b class="w">${se.wins || 0}V</b> <b class="l">${se.losses || 0}D</b></span>
+      ${streakMini(s.streak)}
+      ${d != null ? `<span class="cx-sub"><b class="${d > 0 ? "w" : d < 0 ? "l" : ""}">${sign(d)}</b></span>` : ""}
+    </div>${thinBar(r)}`;
+  animateNumber($("ig-mmr"), s.mmr);
+}
+
+function renderPostgameCompact(s) {
+  const p = s.postgame; if (!p) return;
+  const V = { W: ["VICTOIRE", "w"], L: ["DÉFAITE", "l"], A: ["ABANDON", "a"] }[p.result] || ["FIN", ""];
+  const ra = p.rank_after, rb = p.rank_before, changed = ra && rb && ra.tier !== rb.tier;
+  $("postgame").style.setProperty("--rc", V[1] === "w" ? "var(--win)" : V[1] === "l" ? "var(--loss)" : V[1] === "a" ? "var(--abandon)" : "var(--accent)");
+  $("postgame").innerHTML = `<div class="cx">
+      <span class="cx-verdict ${V[1]}">${V[0]}</span>
+      ${p.score_my != null ? `<span class="cx-sub num"><b>${p.score_my}</b> – ${p.score_opp}${p.overtime ? " · prol." : ""}</span>` : ""}
+      ${p.mmr_before != null ? `<span class="sep"></span><span class="cx-sub num">${fmt(p.mmr_before)} → <b>${fmt(p.mmr_after)}</b></span>
+        <span class="cx-pill ${p.delta > 0 ? "up" : p.delta < 0 ? "down" : ""}" title="${p.exact ? "MMR confirmé" : "Estimation"}">${p.exact ? "" : "≈"}${sign(p.delta)}</span>` : ""}
+      ${ra ? `<span class="sep"></span>${badge(ra, 24)}<span class="cx-sub"><b>${esc(shortRank(ra.name))}${ra.division ? " · " + ra.division : ""}</b></span>` : ""}
+      ${changed ? `<span class="cx-pill ${ra.tier > rb.tier ? "up" : "down"} pop">${ra.tier > rb.tier ? "Promotion !" : "Rétrogradation"}</span>` : ""}
+      ${streakMini(s.streak)}
+    </div><div class="timer" id="pg-timer"></div>`;
+  startTimer(p);
+}
+
+function renderPlayersCompact(s) {
+  const P = s.players; if (!P) return;
+  const order = P.my_team === 1 ? [1, 0] : [0, 1];
+  const enc = (r) => {
+    if (r.is_me) return "toi";
+    if (r.bot) return "bot";
+    const e = r.encounters;
+    if (!e || !e.count) return "";
+    const w = (e.with_wins || 0) + (e.against_wins || 0);
+    return `${e.count}× · ${w}V-${e.count - w}D`;
+  };
+  const html = order.map((t) => {
+    const rows = P.rows.filter((r) => r.team === t);
+    if (!rows.length) return "";
+    return `<div class="cx-team" style="--tc:${t === 0 ? "var(--blue)" : "var(--orange)"}">${rows.map((r) => `
+      <div class="cx-prow ${r.is_me ? "me" : ""}">${badge(r.rank, 22)}<span class="nm">${esc(r.name)}</span>
+        <span class="mm">${fmt(r.mmr)}</span><span class="en">${r.rank ? esc(shortRank(r.rank.name)) + (r.rank.division ? " · " + r.rank.division : "") : ""}${enc(r) ? ` · ${enc(r)}` : ""}</span></div>`).join("")}</div>`;
+  }).join("");
+  const warn = s.remote.enabled && s.remote.error ? `<div class="cx-sub" style="margin-top:6px">⚠ serveur MMR indisponible</div>` : "";
+  $("players").innerHTML = html + warn;
+}
+
+function renderSessionCompact(s) {
+  const r = s.rank, sv = s.session_view || { history: [] }, se = s.session || {}, d = se.mmr_delta;
+  const hist = sv.history || [];
+  $("session").innerHTML = `<div class="cx">${badge(r, 30)}
+      <div><div class="cx-mmr num"><span id="se-mmr">${fmt(s.mmr)}</span></div><div class="cx-sub">${rankLine(r, s.playlist)}</div></div></div>
+    <div class="cx-spark">${hist.length > 1 ? sparkline(hist, false) : `<span class="empty">Courbe après quelques parties</span>`}</div>
+    <div class="cx"><span class="cx-sub">Session <b class="w">${se.wins || 0}V</b> <b class="l">${se.losses || 0}D</b></span>
+      ${d != null ? `<span class="sep"></span><span class="cx-sub"><b class="${d > 0 ? "w" : d < 0 ? "l" : ""}">${sign(d)}</b> MMR</span>` : ""}
+      ${s.streak && s.streak.count ? `<span class="sep"></span>${streakMini(s.streak)}` : ""}</div>`;
+  animateNumber($("se-mmr"), s.mmr);
+}
+
 let lastKey = {};
 /* Position de chaque overlay : ancre (9 positions), décalage en px, taille. */
 const DEFAULT_LAYOUT = {
-  ingame: { anchor: "top-right", x: 18, y: 18, scale: 1 },
-  postgame: { anchor: "top-center", x: 0, y: 140, scale: 1 },
-  players: { anchor: "middle-right", x: 18, y: 0, scale: 1 },
-  session: { anchor: "middle-left", x: 18, y: 0, scale: 1 },
+  ingame: { anchor: "bottom-left", x: 24, y: 24, scale: 1, style: "compact", opacity: 1 },
+  postgame: { anchor: "top-center", x: 0, y: 130, scale: 1, style: "compact", opacity: 1 },
+  players: { anchor: "middle-right", x: 24, y: 0, scale: 1, style: "compact", opacity: 1 },
+  session: { anchor: "middle-left", x: 24, y: 0, scale: 1, style: "compact", opacity: 1 },
 };
 let lastLayout = "";
 function applyLayout(layout) {
@@ -415,6 +546,9 @@ function applyLayout(layout) {
     el.style.setProperty("--tx", h === "center" ? "-50%" : "0px");
     el.style.setProperty("--ty", v === "middle" ? "-50%" : "0px");
     el.style.transformOrigin = `${v === "bottom" ? "bottom" : "top"} ${h === "center" ? "center" : h}`;
+    el.classList.remove("st-card", "st-compact", "st-minimal");
+    el.classList.add(`st-${["card", "compact", "minimal"].includes(L.style) ? L.style : "card"}`);
+    el.style.setProperty("--op", String(Math.max(0.15, Math.min(1, Number(L.opacity) || 1))));
   }
 }
 
@@ -428,10 +562,10 @@ window.rlUpdate = function (s) {
   if (s.rank_icons && JSON.stringify(s.rank_icons) !== JSON.stringify(RANK_ICONS)) { RANK_ICONS = s.rank_icons; lastKey = {}; }
   // On ne reconstruit un panneau que si ses données ont changé (évite de casser les animations)
   const parts = {
-    ingame: [s.mmr, s.rank, s.session, s.streak, s.playlist, s.ingame && s.ingame.playlist],
-    postgame: [s.postgame && { ...s.postgame, seconds_left: 0 }, s.session, s.streak],
-    players: [s.players, s.remote],
-    session: [s.mmr, s.rank, s.session, s.session_view, s.streak, s.playlist, s.account],
+    ingame: [styleOf(s, "ingame"), s.mmr, s.rank, s.session, s.streak, s.playlist, s.ingame && s.ingame.playlist],
+    postgame: [styleOf(s, "postgame"), s.postgame && { ...s.postgame, seconds_left: 0 }, s.session, s.streak],
+    players: [styleOf(s, "players"), s.players, s.remote],
+    session: [styleOf(s, "session"), s.mmr, s.rank, s.session, s.session_view, s.streak, s.playlist, s.account],
   };
   const render = { ingame: renderIngame, postgame: renderPostgame, players: renderPlayers, session: renderSession };
   for (const k of Object.keys(render)) {
@@ -514,11 +648,18 @@ if (new URLSearchParams(location.search).has("demo")) {
     for (let t = 0; t <= 22; t++) RANK_ICONS[String(t)] = `../ranks/${t}.webp`;
   }
   const bar = $("demobar");
+  let demoStyle = new URLSearchParams(location.search).get("style") || "compact", current = "Tout";
   const show = (k) => {
-    [...bar.children].forEach((b) => b.classList.toggle("on", b.textContent === k));
+    current = k;
+    [...bar.children].forEach((b) => b.classList.toggle("on", b.textContent === k || b.textContent === `Style : ${demoStyle}`));
     lastKey = {};
-    window.rlUpdate(DEMO[k]);
+    const layout = Object.fromEntries(Object.keys(DEFAULT_LAYOUT).map((id) => [id, { ...DEFAULT_LAYOUT[id], style: demoStyle }]));
+    window.rlUpdate({ ...DEMO[k], layout });
   };
+  ["card", "compact", "minimal"].forEach((st) => {
+    const b = document.createElement("button");
+    b.textContent = `Style : ${st}`; b.onclick = () => { demoStyle = st; show(current); }; bar.appendChild(b);
+  });
   Object.keys(DEMO).forEach((k) => {
     const b = document.createElement("button");
     b.textContent = k; b.onclick = () => show(k); bar.appendChild(b);

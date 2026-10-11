@@ -21,6 +21,12 @@ ANCHOR_LABELS = {
     "middle-left": "Au milieu à gauche", "center": "Au centre", "middle-right": "Au milieu à droite",
     "bottom-left": "En bas à gauche", "bottom-center": "En bas au centre", "bottom-right": "En bas à droite",
 }
+STYLES = ["compact", "minimal", "card"]
+STYLE_LABELS = {
+    "compact": "Compact (une ligne, fond discret)",
+    "minimal": "Minimal (texte seul, sans fond)",
+    "card": "Carte (détaillée)",
+}
 OVERLAY_LABELS = {
     "ingame": "En partie",
     "postgame": "Fin de partie",
@@ -42,12 +48,18 @@ DEFAULTS: dict = {
     "launch_log_path": "",
     # Compter aussi les parties casual dans les victoires / défaites / séries
     "count_casual": True,
-    # Overlays : activé, position (ancre + décalage en px), taille
+    # Overlays : activé, position (ancre + décalage en px), taille, style, opacité.
+    # Par défaut : barres compactes rangées là où le HUD de Rocket League laisse de la place
+    # (score en haut au centre, boost en bas à droite, chat en haut à gauche).
     "overlays": {
-        "ingame": {"enabled": True, "anchor": "top-right", "x": 18, "y": 18, "scale": 1.0},
-        "postgame": {"enabled": True, "anchor": "top-center", "x": 0, "y": 140, "scale": 1.0},
-        "players": {"enabled": True, "anchor": "middle-right", "x": 18, "y": 0, "scale": 1.0},
-        "session": {"enabled": True, "anchor": "middle-left", "x": 18, "y": 0, "scale": 1.0},
+        "ingame": {"enabled": True, "anchor": "bottom-left", "x": 24, "y": 24, "scale": 1.0,
+                   "style": "compact", "opacity": 1.0},
+        "postgame": {"enabled": True, "anchor": "top-center", "x": 0, "y": 130, "scale": 1.0,
+                     "style": "compact", "opacity": 1.0},
+        "players": {"enabled": True, "anchor": "middle-right", "x": 24, "y": 0, "scale": 1.0,
+                    "style": "compact", "opacity": 1.0},
+        "session": {"enabled": True, "anchor": "middle-left", "x": 24, "y": 0, "scale": 1.0,
+                    "style": "compact", "opacity": 1.0},
     },
     "postgame_seconds": 25,
     # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
