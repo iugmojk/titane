@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import APP_NAME
 
-CONFIG_VERSION = 2
+CONFIG_VERSION = 3
 
 # Serveur MMR de l'ami qui a autorisé son utilisation (une clé API personnelle est requise)
 DEFAULT_REMOTE_URL = ""
@@ -74,7 +74,7 @@ DEFAULTS: dict = {
     "postgame_seconds": 25,
     # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
     "bindings": {
-        "players": {"key": 0x09, "key_label": "Tab", "pad": {"button": 14}, "mode": "hold"},
+        "players": {"key": 0x09, "key_label": "Tab", "pad": None, "mode": "hold"},
         "session": {"key": 0, "key_label": "", "pad": None, "mode": "toggle"},
         "hide_all": {"key": 0x77, "key_label": "F8", "pad": None, "mode": "toggle"},
     },
@@ -136,6 +136,11 @@ def migrate(user: dict) -> dict:
         if isinstance(r, dict) and not r.get("url"):
             r["url"] = DEFAULT_REMOTE_URL
         user["config_version"] = 2
+    if user.get("config_version", 1) < 3:
+        for binding in user.get("bindings", {}).values():
+            if isinstance(binding, dict) and binding.get("pad") == {"button": 14}:
+                binding["pad"] = None
+        user["config_version"] = 3
     return user
 
 

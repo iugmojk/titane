@@ -26,9 +26,17 @@ V1 = {
 
 
 class TestConfigMigration(unittest.TestCase):
-    def test_v1_to_v2_keeps_choices(self):
+    def test_v2_removes_touchpad_only_and_preserves_other_bindings(self):
+        cfg = config_mod.migrate({"config_version": 2, "bindings": {
+            "hide_all": {"pad": {"button": 14}, "key": 0x77, "mode": "toggle"},
+            "players": {"pad": {"button": 2}, "key": 9, "mode": "hold"}}})
+        self.assertIsNone(cfg["bindings"]["hide_all"]["pad"])
+        self.assertEqual(cfg["bindings"]["hide_all"]["key"], 0x77)
+        self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 2})
+
+    def test_v1_to_v3_keeps_choices(self):
         cfg = config_mod._merge(config_mod.DEFAULTS, config_mod.migrate(V1))
-        self.assertEqual(cfg["config_version"], 2)
+        self.assertEqual(cfg["config_version"], 3)
         self.assertFalse(cfg["count_casual"])
         self.assertEqual(cfg["postgame_seconds"], 30)
         self.assertFalse(cfg["overlays"]["postgame"]["enabled"])
@@ -37,7 +45,7 @@ class TestConfigMigration(unittest.TestCase):
         self.assertEqual(cfg["bindings"]["hide_all"]["key"], 0x78)
         self.assertEqual(cfg["bindings"]["hide_all"]["key_label"], "F9")
         self.assertEqual(cfg["bindings"]["players"]["key"], 9)
-        self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 14})  # pavé tactile par défaut
+        self.assertIsNone(cfg["bindings"]["players"]["pad"])
         self.assertEqual(cfg["remote_mmr"]["url"], config_mod.DEFAULT_REMOTE_URL)
         self.assertFalse(cfg["remote_mmr"]["enabled"])
         self.assertNotIn("players_hotkey_vk", cfg)
@@ -59,6 +67,36 @@ class TestConfigMigration(unittest.TestCase):
 
 
 class TestGamepadAndBindings(unittest.TestCase):
+    def test_touchpad_toggles_only_in_freeplay_and_never_global_actions(self):
+        b = {a: {"pad": {"button": 14}, "mode": "toggle"}
+             for a in ("players", "session", "hide_all")}
+        t = BindingTracker()
+        pad = {("button", 14)}
+        for phase in ("idle", "match", "postgame"):
+            t.update(b, lambda k: False, set(), freeplay=phase == "freeplay")
+            st = t.update(b, lambda k: False, pad, freeplay=phase == "freeplay")
+            self.assertTrue(t.freeplay_visible)
+            self.assertFalse(any(st.values()))
+        # Entrer en freeplay avec le bouton déjà maintenu ne produit aucun toggle.
+        t.update(b, lambda k: False, pad, freeplay=True)
+        self.assertTrue(t.freeplay_visible)
+        t.update(b, lambda k: False, set(), freeplay=True)
+        t.update(b, lambda k: False, pad, freeplay=True)
+        self.assertFalse(t.freeplay_visible)
+        t.update(b, lambda k: False, pad, freeplay=True)
+        self.assertFalse(t.freeplay_visible)
+        t.update(b, lambda k: False, set(), freeplay=True)
+        t.update(b, lambda k: False, pad, freeplay=True)
+        self.assertTrue(t.freeplay_visible)
+        self.assertFalse(any(t.state.values()))
+
+    def test_touchpad_pressed_without_focus_does_not_toggle_on_focus_return(self):
+        t = BindingTracker()
+        pad = {("button", 14)}
+        t.update({}, lambda k: False, pad, freeplay=True, enabled=False)
+        t.update({}, lambda k: False, pad, freeplay=True, enabled=True)
+        self.assertTrue(t.freeplay_visible)
+
     def test_pressed_inputs(self):
         # Croix (bouton 2) + pavé tactile (14) + croix directionnelle vers le haut
         p = pressed_inputs((1 << 1) | (1 << 13), 0)
@@ -85,7 +123,7 @@ class TestGamepadAndBindings(unittest.TestCase):
             return vk in keys
 
         self.assertEqual(t.update(b, kd, set()), {"players": False, "session": False, "hide_all": False})
-        self.assertTrue(t.update(b, kd, {("button", 14)})["players"])  # pavé tactile maintenu
+        self.assertFalse(t.update(b, kd, {("button", 14)})["players"])  # réservé au freeplay
         self.assertFalse(t.update(b, kd, set())["players"])
         keys.add(9)
         self.assertTrue(t.update(b, kd, set())["players"])  # Tab maintenu
@@ -339,7 +377,7 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertIsNone(b.pad)
         state["pressed"] = {("button", 1), ("button", 14)}
         b._tick()
-        self.assertEqual(b.pad, {"button": 14})
+        self.assertIsNone(b.pad)
         self.assertIn("Pavé tactile", b.text())
 
 

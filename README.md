@@ -25,7 +25,7 @@ touche ou un bouton de manette, historique.
 | Page | Contenu |
 |---|---|
 | Overlays | pour chaque overlay : activé ou non, **style** (Compact, Minimal, Carte), position (9 ancres + décalage X/Y), taille, **opacité**, bouton « Aperçu » qui l'affiche quelques secondes avec de fausses données et suit les réglages en direct |
-| Touches & manette | pour « Afficher les joueurs », « Afficher la session » et « Masquer / afficher tout » : une touche clavier et / ou un bouton de manette (DualSense : Croix, Rond, pavé tactile, croix directionnelle…), mode « Maintenir » ou « Appuyer pour basculer » |
+| Touches & manette | pavé tactile réservé au freeplay ; pour « Afficher les joueurs », « Afficher la session » et « Masquer / afficher tout » : une touche clavier et / ou un bouton de manette (DualSense : Croix, Rond, croix directionnelle…), mode « Maintenir » ou « Appuyer pour basculer » |
 | MMR des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
 | Général | casual comptées ou non, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
 
@@ -52,8 +52,11 @@ Un style inconnu (config éditée à la main) retombe sur Compact. Pour les comp
 Par défaut, tout est rangé là où le HUD de Rocket League laisse de la place : en partie en bas à gauche,
 fin de partie en bandeau sous le tableau des scores, joueurs à droite, session à gauche.
 
-Par défaut : `Tab` **ou le pavé tactile** (maintenus) montrent les joueurs, comme le tableau des scores du
-jeu ; `F8` masque tout.
+Par défaut : `Tab` maintenu montre les joueurs, comme le tableau des scores du jeu ; `F8` masque tout.
+Le **pavé tactile bascule uniquement l'overlay de session en freeplay** : un appui masque, le suivant
+réaffiche. Il ne commande aucun overlay en match, à la fin d'une partie ou dans les menus, même si une
+ancienne configuration l'avait associé à une autre action. Un appui commencé hors freeplay ne compte
+pas si le bouton est encore maintenu en y entrant.
 
 ## MMR des autres joueurs
 

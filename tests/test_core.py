@@ -242,6 +242,29 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(rows["Opp1"]["rank"]["name"], "Champion I")
         self.assertEqual(rows["Opp1"]["other_modes"], {"1v1": 900})
 
+    def test_freeplay_toggle_does_not_hide_match_or_postgame(self):
+        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.assertTrue(self.e.view()["visible"]["session"])
+        self.e.set_freeplay_visible(False)
+        self.assertFalse(self.e.view()["visible"]["session"])
+        self.e.set_flag("session", True)
+        self.assertFalse(self.e.view()["visible"]["session"])
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))
+        self.assertTrue(self.e.view()["visible"]["ingame"])
+        self.assertTrue(self.e.view()["visible"]["session"])
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        self.assertTrue(self.e.view()["visible"]["postgame"])
+
+    def test_empty_menu_state_and_leaving_freeplay_are_not_freeplay(self):
+        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.assertEqual(self.e.phase, "freeplay")
+        self.e.on_stats_event("UpdateState", upd("", []))
+        self.assertEqual(self.e.phase, "idle")
+        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("MatchDestroyed", {})
+        self.assertEqual(self.e.phase, "idle")
+
 
 if __name__ == "__main__":
     unittest.main()

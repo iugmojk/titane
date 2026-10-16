@@ -38,6 +38,7 @@ class Engine:
         self.remote_mmr: dict[str, dict] = {}  # id joueur -> {"2v2": {"mmr": …}, …}
         self.remote_error: str | None = None
         self.flags = {"players": False, "session": False}  # touches / boutons maintenus ou basculés
+        self.freeplay_visible = True
         self._pending_exact: list[dict] = []   # parties terminées qui attendent leur vrai MMR
         self._remote_self_at = 0.0
         self._derived: dict | None = None      # cache des stats tirées de la base
@@ -142,15 +143,18 @@ class Engine:
         humans = [p for p in players if normalize_primary_id(p.get("PrimaryId"))]
 
         if not guid and len(players) <= 1:
-            # Freeplay / entraînement : pas une vraie partie
+            # Un état vide vient du menu ; seul un joueur local sans playlist de match est du freeplay.
+            freeplay = (len(players) == 1 and bool(humans) and game.get("PlaylistId") in (None, 0)
+                        and (not self.account or normalize_primary_id(players[0].get("PrimaryId")) == self.account["id"]))
+            next_phase = "freeplay" if freeplay else "idle"
             if self.match is not None and not self.match.get("ended"):
                 self._on_destroyed()  # on a quitté la partie sans recevoir MatchDestroyed
-            if self.phase != "freeplay" and self.phase != "postgame":
-                self.phase = "freeplay"
+            if self.phase != next_phase and self.phase != "postgame":
+                self.phase = next_phase
                 self.match = None
                 self._touch()
             elif self.phase == "postgame" and time.time() >= self.postgame_until:
-                self.phase = "freeplay"
+                self.phase = next_phase
                 self._touch()
             return
 
@@ -239,6 +243,9 @@ class Engine:
     def _on_destroyed(self) -> None:
         m = self.match
         if not m:
+            if self.phase == "freeplay":
+                self.phase = "idle"
+                self._touch()
             return
         if not m.get("ended"):
             # Partie quittée avant la fin
@@ -351,6 +358,12 @@ class Engine:
     def set_players_key(self, down: bool) -> None:
         self.set_flag("players", down)
 
+    def set_freeplay_visible(self, visible: bool) -> None:
+        with self.lock:
+            if self.freeplay_visible != visible:
+                self.freeplay_visible = visible
+                self._touch()
+
     def _ov_enabled(self, name: str) -> bool:
         ov = self.cfg.get("overlays", {}).get(name, True)
         return bool(ov.get("enabled", True) if isinstance(ov, dict) else ov)
@@ -448,7 +461,8 @@ class Engine:
                 "ingame": bool(in_match and self._ov_enabled("ingame")),
                 "postgame": bool(self.phase == "postgame" and self.last_finished and self._ov_enabled("postgame")),
                 "players": bool(players_on and m is not None and self._ov_enabled("players")),
-                "session": bool(self._ov_enabled("session") and (
+                "session": bool(self._ov_enabled("session")
+                                and (self.phase != "freeplay" or self.freeplay_visible) and (
                     self.phase == "freeplay" or session_on or (players_on and m is None))),
             }
 
