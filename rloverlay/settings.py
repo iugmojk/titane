@@ -293,7 +293,7 @@ class SettingsWindow(QWidget):
         self.on_save, self.on_preview = on_save, on_preview
         self.pad_poll, self.pad_count, self.account = pad_poll, pad_count, account
         self.session, self.on_reset_session = session, on_reset_session
-        self.setWindowTitle(f"{APP_NAME} — Paramètres")
+        self.setWindowTitle(f"{APP_NAME} — Titane")
         if icon is not None:
             self.setWindowIcon(icon)
         check = (Path(__file__).resolve().parent / "assets" / "check.svg").as_posix()
@@ -318,7 +318,7 @@ class SettingsWindow(QWidget):
 
         self.game_status = label("", "hint")
         side = QVBoxLayout()
-        side.addWidget(label("RLOVERLAY", "brand"))
+        side.addWidget(label(f"{APP_NAME} — Titane", "brand"))
         side.addSpacing(10)
         side.addWidget(nav, 1)  # toute la hauteur : la liste ne défile jamais
         side.addWidget(self.game_status)
@@ -422,7 +422,7 @@ class SettingsWindow(QWidget):
 
     def _ask_unsaved(self) -> str:
         box = QMessageBox(self)
-        box.setWindowTitle(f"{APP_NAME} — Paramètres")
+        box.setWindowTitle(f"{APP_NAME} — Titane")
         box.setText("Tu as des modifications non enregistrées.")
         save = box.addButton("Enregistrer", QMessageBox.AcceptRole)
         discard = box.addButton("Ne pas enregistrer", QMessageBox.DestructiveRole)
