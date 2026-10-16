@@ -339,7 +339,70 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertTrue(w.btn_save.isEnabled())
         w.nav.setCurrentRow(1)
         self.assertEqual(w.page_title.text(), "Affichage")
+        w._ask_unsaved = lambda: "discard"
         w.close()
+
+    def _window(self, saved=None, **kw):
+        from rloverlay.settings import SettingsWindow
+
+        cfg = config_mod._merge(config_mod.DEFAULTS, {})
+        w = SettingsWindow(cfg, on_save=(saved if saved is not None else []).append,
+                           on_preview=lambda d, l: None, pad_poll=lambda: set(), pad_count=lambda: 0,
+                           account=lambda: None, **kw)
+        return cfg, w
+
+    def test_close_with_unsaved_changes_can_cancel_save_or_discard(self):
+        saved = []
+        cfg, w = self._window(saved)
+        w.g_focus.setChecked(not cfg["only_when_game_focused"])
+        self.assertTrue(w.btn_revert.isEnabled())
+        w._ask_unsaved = lambda: "cancel"
+        self.assertFalse(w.close())
+        self.assertTrue(w.btn_save.isEnabled())
+        w._ask_unsaved = lambda: "discard"
+        self.assertTrue(w.close())
+        self.assertEqual(w.collect(), cfg)
+        self.assertFalse(w.btn_save.isEnabled())
+        self.assertFalse(saved)
+        w.g_focus.setChecked(not cfg["only_when_game_focused"])
+        w._ask_unsaved = lambda: "save"
+        self.assertTrue(w.close())
+        self.assertEqual(saved[-1]["only_when_game_focused"], not cfg["only_when_game_focused"])
+
+    def test_revert_rebuilds_form_from_saved_config(self):
+        cfg, w = self._window()
+        w.nav.setCurrentRow(1)
+        w.ov_widgets["ingame"]["anchor"].setCurrentIndex(8)
+        w.g_scale.setValue(150)
+        w.revert()
+        self.assertEqual(w.collect(), cfg)
+        self.assertEqual(w.pages.currentIndex(), 1)
+        self.assertEqual(w.ov_widgets["ingame"]["anchor"].currentData(), "bottom-left")
+        w.ov_widgets["ingame"]["opacity"].setValue(50)  # les nouveaux champs restent suivis
+        self.assertTrue(w.btn_save.isEnabled())
+
+    def test_overlay_tab_defaults_and_disabled_state(self):
+        _cfg, w = self._window()
+        ov = w.ov_widgets["players"]
+        ov["anchor"].setCurrentIndex(0)
+        ov["scale"].setValue(150)
+        ov["style"].setCurrentIndex(2)
+        ov["enabled"].setChecked(False)
+        self.assertIn("masqué", w.ov_tabs.tabText(2))
+        self.assertFalse(ov["scale"].isEnabled())
+        ov["enabled"].setChecked(True)
+        self.assertEqual(w.ov_tabs.tabText(2), "Joueurs de la partie")
+        w._set_overlay_form("players", config_mod.DEFAULTS["overlays"]["players"])
+        self.assertEqual(w.collect()["overlays"]["players"], config_mod.DEFAULTS["overlays"]["players"])
+
+    def test_remote_fields_follow_checkbox_and_scale_is_a_percentage(self):
+        _cfg, w = self._window()
+        self.assertFalse(w.rm_enabled.isChecked())
+        self.assertFalse(w.rm_fields.isEnabled())
+        w.rm_enabled.setChecked(True)
+        self.assertTrue(w.rm_fields.isEnabled())
+        w.g_scale.setValue(125)
+        self.assertEqual(w.collect()["ui_scale"], 1.25)
 
     def test_collect_roundtrip_and_preview(self):
         from rloverlay.settings import SettingsWindow

@@ -24,8 +24,8 @@ touche ou un bouton de manette, historique.
 
 | Page | Contenu |
 |---|---|
-| Session | victoires, défaites, progression MMR et série en direct ; bouton **Réinitialiser les stats de session** ; choix d'inclure les parties casual |
-| Affichage | un onglet par overlay : activé ou non, **style** (Compact, Minimal, Carte), position (9 ancres + décalage X/Y), taille, **opacité**, bouton « Aperçu » qui suit les réglages en direct |
+| Session | victoires, défaites, progression MMR et série en cours en direct ; bouton **Réinitialiser les stats de session** ; choix d'inclure les parties casual |
+| Affichage | un onglet par overlay : affiché ou non, **style**, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pavé tactile réservé au freeplay ; pour les autres actions : une touche clavier et / ou un bouton de manette, mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
 | Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
@@ -34,7 +34,9 @@ La remise à zéro agit immédiatement et repart à 0 victoire / 0 défaite, san
 enregistrées, les joueurs croisés ni tes rangs. La série, les dernières parties et la courbe de session
 repartent aussi de zéro. Une partie en cours continue normalement et son résultat compte dans la
 nouvelle session. Le même bouton est accessible par clic droit sur l'icône de l'app.
-Les autres changements sont signalés comme non enregistrés et s'appliquent avec « Enregistrer ».
+Les autres changements sont signalés comme non enregistrés et s'appliquent avec « Enregistrer » (Ctrl+S) ;
+« Annuler les modifications » revient aux réglages enregistrés. Fermer la fenêtre avec des changements en
+attente propose de les enregistrer. L'état de la connexion au jeu s'affiche sous le menu.
 
 ### Styles
 

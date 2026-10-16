@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout,
-    QWidget, QTabWidget,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSlider,
+    QSpinBox, QStackedWidget, QVBoxLayout, QWidget, QTabWidget,
 )
 
 from . import APP_NAME, __version__
@@ -29,6 +29,10 @@ QWidget { background: #050507; color: #C9C9D1; font-family: "Segoe UI Variable T
 QLabel#title { color: #F4F4F6; font-size: 20px; font-weight: 600; }
 QLabel#brand { color: #8B7CFF; font-size: 15px; font-weight: 700; letter-spacing: 1px; }
 QLabel#metric { color: #F4F4F6; font-size: 30px; font-weight: 700; }
+QLabel#metric[tone="up"] { color: #4ADE80; }
+QLabel#metric[tone="down"] { color: #F87171; }
+QLabel#warn { color: #FBBF24; background: transparent; }
+QLabel#value { color: #F4F4F6; font-weight: 600; min-width: 48px; }
 QTabWidget::pane { border: none; }
 QTabBar::tab { background: #15151B; color: #A0A0AE; padding: 10px 14px; margin-right: 4px; border-radius: 6px; }
 QTabBar::tab:selected { background: #2A2542; color: #D6CEFF; }
@@ -54,6 +58,17 @@ QPushButton[capturing="true"] { background: rgba(139,124,255,0.25); border-color
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: rgba(255,255,255,0.06); color: #F4F4F6;
               border: 1px solid rgba(255,255,255,0.14); border-radius: 7px; padding: 5px 8px; min-height: 18px; }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: #F4F4F6; }
+QWidget#plain { background: transparent; }
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled, QCheckBox:disabled, QLabel:disabled { color: #5C5C68; }
+QSlider { background: transparent; min-height: 22px; }
+QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.12); border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #8B7CFF; border-radius: 2px; }
+QSlider::sub-page:horizontal:disabled { background: #3A3A44; }
+QSlider::handle:horizontal { background: #F4F4F6; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
+QPushButton#anchor { padding: 0; min-width: 30px; max-width: 30px; min-height: 20px; max-height: 20px;
+                     border-radius: 4px; background: rgba(255,255,255,0.05); }
+QPushButton#anchor:checked { background: #8B7CFF; border-color: #8B7CFF; }
+QPushButton#anchor:checked:disabled { background: #3A3A44; border-color: #3A3A44; }
 QComboBox QAbstractItemView { background: #18181C; color: #F4F4F6; selection-background-color: rgba(255,255,255,0.15); }
 QCheckBox { background: transparent; spacing: 8px; color: #F4F4F6; }
 QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.3);
@@ -102,6 +117,58 @@ def scroll_page(*widgets: QWidget) -> QScrollArea:
     sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     sa.setWidget(inner)
     return sa
+
+
+def set_tone(widget: QLabel, kind: str) -> None:
+    """Change la couleur d'un libellé (« hint », « ok », « warn », « err »)."""
+    widget.setObjectName(kind)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def slider_row(slider: QSlider, unit: str) -> QHBoxLayout:
+    """Curseur suivi de sa valeur, mise à jour en direct."""
+    value = label("", "value")
+    slider.valueChanged.connect(lambda v: value.setText(f"{v} {unit}"))
+    value.setText(f"{slider.value()} {unit}")
+    row = QHBoxLayout()
+    row.addWidget(slider, 1)
+    row.addWidget(value)
+    return row
+
+
+class AnchorPicker(QWidget):
+    """Grille 3 × 3 qui figure l'écran : un clic choisit le coin ou le bord où poser l'overlay.
+    Même interface qu'une liste déroulante (currentIndex, currentData, currentIndexChanged)."""
+
+    currentIndexChanged = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(4)
+        for i, a in enumerate(ANCHORS):
+            b = QPushButton()
+            b.setObjectName("anchor")
+            b.setCheckable(True)
+            b.setToolTip(ANCHOR_LABELS[a])
+            b.setCursor(Qt.PointingHandCursor)
+            self.group.addButton(b, i)
+            grid.addWidget(b, i // 3, i % 3)
+        self.group.button(0).setChecked(True)
+        self.group.idToggled.connect(lambda i, on: on and self.currentIndexChanged.emit(i))
+
+    def currentIndex(self) -> int:
+        return self.group.checkedId()
+
+    def setCurrentIndex(self, i: int) -> None:
+        self.group.button(i).setChecked(True)
+
+    def currentData(self) -> str:
+        return ANCHORS[self.currentIndex()]
 
 
 # --------------------------------------------------------------------------------- capture --
@@ -243,32 +310,39 @@ class SettingsWindow(QWidget):
         nav.setFixedWidth(200)
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.pages = QStackedWidget()
-        page_specs = (("Session", "Tes statistiques, à ton rythme", self._page_session()),
-                      ("Affichage", "Un overlay discret, à ta place", self._page_overlays()),
-                      ("Raccourcis", "Clavier et manette", self._page_bindings()),
-                      ("Rangs des joueurs", "Les rangs de tes adversaires", self._page_remote()),
-                      ("Avancé", "Écran et connexion au jeu", self._page_general()))
-        for name, description, page in page_specs:
+        self.page_specs = (("Session", "Tes statistiques, à ton rythme"),
+                           ("Affichage", "Un overlay discret, à ta place"),
+                           ("Raccourcis", "Clavier et manette"),
+                           ("Rangs des joueurs", "Les rangs de tes adversaires"),
+                           ("Avancé", "Écran et connexion au jeu"))
+        for name, _description in self.page_specs:
             nav.addItem(QListWidgetItem(name))
-            self.pages.addWidget(page)
+        self.pages = QStackedWidget()
+        self._build_pages()
 
+        self.game_status = label("", "hint")
         side = QVBoxLayout()
         side.addWidget(label("RLOVERLAY", "brand"))
         side.addSpacing(10)
-        side.addWidget(nav)
-        side.addStretch(1)
+        side.addWidget(nav, 1)  # toute la hauteur : la liste ne défile jamais
+        side.addWidget(self.game_status)
         side.addWidget(label(f"Version {__version__}", "hint"))
 
         self.status = label("", "hint")
+        btn_revert = self.btn_revert = QPushButton("Annuler les modifications")
+        btn_revert.clicked.connect(self.revert)
+        btn_revert.setEnabled(False)
         btn_cancel = QPushButton("Fermer")
         btn_cancel.clicked.connect(self.close)
         btn_save = self.btn_save = QPushButton("Enregistrer")
         btn_save.setObjectName("primary")
+        btn_save.setToolTip("Ctrl+S")
         btn_save.clicked.connect(self._save)
         btn_save.setEnabled(False)
+        QShortcut(QKeySequence.Save, self, activated=lambda: self.btn_save.isEnabled() and self._save())
         foot = QHBoxLayout()
         foot.addWidget(self.status, 1)
+        foot.addWidget(btn_revert)
         foot.addWidget(btn_cancel)
         foot.addWidget(btn_save)
 
@@ -286,24 +360,8 @@ class SettingsWindow(QWidget):
         root.addLayout(side)
         root.addLayout(main, 1)
 
-        def navigate(index):
-            self.pages.setCurrentIndex(index)
-            self.page_title.setText(page_specs[index][0])
-            self.page_description.setText(page_specs[index][1])
-
-        nav.currentRowChanged.connect(navigate)
+        nav.currentRowChanged.connect(self._navigate)
         nav.setCurrentRow(0)
-        for widget in self.findChildren(QWidget):
-            if isinstance(widget, QCheckBox):
-                widget.toggled.connect(self._mark_dirty)
-            elif isinstance(widget, QComboBox):
-                widget.currentIndexChanged.connect(self._mark_dirty)
-            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
-                widget.valueChanged.connect(self._mark_dirty)
-            elif isinstance(widget, QLineEdit):
-                widget.textChanged.connect(self._mark_dirty)
-            elif isinstance(widget, (KeyCaptureButton, PadCaptureButton)):
-                widget.changed.connect(self._mark_dirty)
 
         self._session_timer = QTimer(self)
         self._session_timer.timeout.connect(self._refresh_session)
@@ -315,12 +373,88 @@ class SettingsWindow(QWidget):
         self._pad_timer.start(100)
         self._refresh_pads()
 
+    # --- structure -----------------------------------------------------------------------------
+
+    def _build_pages(self) -> None:
+        """(Re)construit les pages depuis la config enregistrée : sert aussi à annuler les modifications."""
+        current = max(0, self.nav.currentRow())
+        while self.pages.count():
+            old = self.pages.widget(0)
+            self.pages.removeWidget(old)
+            old.setParent(None)
+            old.deleteLater()
+        for page in (self._page_session(), self._page_overlays(), self._page_bindings(),
+                     self._page_remote(), self._page_general()):
+            self.pages.addWidget(page)
+            self._wire_dirty(page)
+        self.pages.setCurrentIndex(current)
+
+    def _wire_dirty(self, page: QWidget) -> None:
+        for widget in page.findChildren(QWidget):
+            if isinstance(widget, (QSpinBox, QDoubleSpinBox)) and widget.findChild(QLineEdit):
+                widget.findChild(QLineEdit).setTextMargins(6, 0, 0, 0)  # la feuille de style n'y suffit pas
+            if isinstance(widget, QCheckBox):
+                widget.toggled.connect(self._mark_dirty)
+            elif isinstance(widget, (QComboBox, AnchorPicker)):
+                widget.currentIndexChanged.connect(self._mark_dirty)
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox, QSlider)):
+                widget.valueChanged.connect(self._mark_dirty)
+            elif isinstance(widget, QLineEdit):
+                widget.textChanged.connect(self._mark_dirty)
+            elif isinstance(widget, (KeyCaptureButton, PadCaptureButton)):
+                widget.changed.connect(self._mark_dirty)
+
+    def _navigate(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+        self.page_title.setText(self.page_specs[index][0])
+        self.page_description.setText(self.page_specs[index][1])
+
+    def _mark_dirty(self, *args) -> None:
+        if not hasattr(self, "btn_save"):
+            return  # pages en cours de construction
+        dirty = self.collect() != self.cfg
+        self.btn_save.setEnabled(dirty)
+        self.btn_revert.setEnabled(dirty)
+        self.status.setText("Modifications non enregistrées" if dirty else "")
+
+    def revert(self) -> None:
+        """Revient aux réglages enregistrés."""
+        self._build_pages()
+        self._refresh_session()
+        self._refresh_pads()
+        self._mark_dirty()
+
+    def _ask_unsaved(self) -> str:
+        box = QMessageBox(self)
+        box.setWindowTitle(f"{APP_NAME} — Paramètres")
+        box.setText("Tu as des modifications non enregistrées.")
+        save = box.addButton("Enregistrer", QMessageBox.AcceptRole)
+        discard = box.addButton("Ne pas enregistrer", QMessageBox.DestructiveRole)
+        box.addButton("Annuler", QMessageBox.RejectRole)
+        box.setDefaultButton(save)
+        box.exec()
+        return "save" if box.clickedButton() is save else "discard" if box.clickedButton() is discard else "cancel"
+
+    def closeEvent(self, e) -> None:
+        if self.btn_save.isEnabled():
+            choice = self._ask_unsaved()
+            if choice == "cancel":
+                e.ignore()
+                return
+            if choice == "save":
+                self._save()
+            else:
+                self.revert()
+        super().closeEvent(e)
+
     # --- pages ---------------------------------------------------------------------------------
 
     def _page_session(self) -> QWidget:
         self.session_metrics = {}
         metrics = QHBoxLayout()
-        for key, title in (("wins", "Victoires"), ("losses", "Défaites"), ("mmr_delta", "MMR de la session")):
+        metrics.setContentsMargins(0, 0, 0, 0)
+        for key, title in (("wins", "Victoires"), ("losses", "Défaites"), ("mmr_delta", "MMR de la session"),
+                           ("streak", "Série en cours")):
             value = label("—", "metric")
             self.session_metrics[key] = value
             metrics.addWidget(card(label(title, "hint"), value), 1)
@@ -331,115 +465,164 @@ class SettingsWindow(QWidget):
         self.reset_stats.setEnabled(self.on_reset_session is not None)
         self.reset_stats.clicked.connect(self._reset_session)
         self.session_feedback = label("", "ok")
+        self.session_feedback.hide()
+        reset_row = QHBoxLayout()
+        reset_row.addWidget(self.reset_stats)
+        reset_row.addWidget(self.session_feedback)
+        reset_row.addStretch(1)
         self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
         self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
         return scroll_page(metric_row, self.session_info,
                            card(label("Une nouvelle session", "h2"),
-                                label("Tu passes du casual au ranked ? Remets les victoires, défaites, séries et "
-                                      "la progression de session à zéro. Tes rangs et ton historique sont conservés. "
-                                      "Si une partie est en cours, son résultat comptera dans la nouvelle session.", "hint"),
-                                self.reset_stats, self.session_feedback),
+                                label("Tu passes du casual au ranked ? Remets les victoires, défaites, série et "
+                                      "progression à zéro, tout de suite. Tes rangs et ton historique sont conservés ; "
+                                      "une partie en cours comptera dans la nouvelle session.", "hint"),
+                                reset_row),
                            card(label("Parties comptabilisées", "h2"), self.g_casual,
-                                label("Décoche cette option pour compter uniquement les matchs classés. "
-                                      "Le bouton de remise à zéro agit immédiatement ; les réglages "
-                                      "s'appliquent avec « Enregistrer ».", "hint")))
+                                label("Décoche pour ne compter que les matchs classés.", "hint")))
 
     def _refresh_session(self) -> None:
         if not self.session:
             self.session_info.setText("Les statistiques apparaîtront avec l'application en cours d'exécution.")
+            self.game_status.setText("")
             return
         state = self.session()
-        for key, widget in self.session_metrics.items():
+        for key in ("wins", "losses"):
             value = state.get(key)
-            widget.setText("—" if value is None else f"{value:+d}" if key == "mmr_delta" else str(value))
+            self.session_metrics[key].setText("—" if value is None else str(value))
+        d = state.get("mmr_delta")
+        self._metric("mmr_delta", "—" if d is None else f"{d:+d}", "up" if d and d > 0 else "down" if d and d < 0 else "")
         st = state.get("streak") or {}
-        streak = f" · Série : {st['count']} {'victoires' if st.get('type') == 'W' else 'défaites'}" if st.get("count") else ""
-        self.session_info.setText(f"{state.get('playlist', 'Mode inconnu')}{streak} · "
-                                  f"{'Jeu connecté' if state.get('connected') else 'En attente du jeu'}")
+        if st.get("count"):
+            win = st.get("type") == "W"
+            self._metric("streak", f"{st['count']} {'V' if win else 'D'}", "up" if win else "down")
+        else:
+            self._metric("streak", "—", "")
+        self.session_info.setText(f"Mode suivi : {state.get('playlist') or 'inconnu'}")
+        connected = bool(state.get("connected"))
+        self.game_status.setText("● Jeu connecté" if connected else "○ En attente du jeu")
+        set_tone(self.game_status, "ok" if connected else "hint")
+
+    def _metric(self, key: str, text: str, tone: str) -> None:
+        w = self.session_metrics[key]
+        w.setText(text)
+        if w.property("tone") != tone:
+            w.setProperty("tone", tone)
+            w.style().unpolish(w)
+            w.style().polish(w)
 
     def _reset_session(self) -> None:
         if self.on_reset_session:
             self.on_reset_session()
             self._refresh_session()
-            self.session_feedback.setText("Nouvelle session démarrée · historique conservé")
-
-    def _mark_dirty(self, *args) -> None:
-        dirty = self.collect() != self.cfg
-        self.btn_save.setEnabled(dirty)
-        self.status.setText("Modifications non enregistrées" if dirty else "")
+            self.session_feedback.setText("✓ Nouvelle session démarrée · historique conservé")
+            self.session_feedback.show()
 
     def _page_overlays(self) -> QWidget:
         self.ov_widgets: dict[str, dict] = {}
-        tabs = QTabWidget()
-        tabs.setMinimumHeight(350)
-        for key, title in OVERLAY_LABELS.items():
-            c = self.cfg["overlays"][key]
-            en = QCheckBox("Activé")
-            en.setChecked(bool(c.get("enabled", True)))
-            anchor = QComboBox()
-            for a in ANCHORS:
-                anchor.addItem(ANCHOR_LABELS[a], a)
-            anchor.setCurrentIndex(max(0, ANCHORS.index(c.get("anchor", "top-right"))
-                                       if c.get("anchor") in ANCHORS else 0))
-            x, y = QSpinBox(), QSpinBox()
-            for sb, v in ((x, c.get("x", 0)), (y, c.get("y", 0))):
-                sb.setRange(-2000, 2000)
-                sb.setSuffix(" px")
-                sb.setValue(int(v))
-            scale = QSpinBox()
-            scale.setRange(50, 200)
-            scale.setSingleStep(5)
-            scale.setSuffix(" %")
-            scale.setValue(int(round(float(c.get("scale", 1.0)) * 100)))
+        tabs = self.ov_tabs = QTabWidget()
+        for i, (key, title) in enumerate(OVERLAY_LABELS.items()):
+            en = QCheckBox("Afficher cet overlay")
             style = QComboBox()
             for st in STYLES:
                 style.addItem(STYLE_LABELS[st], st)
-            style.setCurrentIndex(STYLES.index(c.get("style")) if c.get("style") in STYLES else 0)
-            opacity = QSpinBox()
+            anchor = AnchorPicker()
+            anchor_name = label("", "value")
+            anchor.currentIndexChanged.connect(lambda idx, lb=anchor_name: lb.setText(ANCHOR_LABELS[ANCHORS[idx]]))
+            x, y = QSpinBox(), QSpinBox()
+            for sb in (x, y):
+                sb.setRange(-2000, 2000)
+                sb.setSuffix(" px")
+                sb.setMinimumWidth(110)
+            scale = QSlider(Qt.Horizontal)
+            scale.setRange(50, 200)
+            scale.setSingleStep(5)
+            scale.setPageStep(10)
+            opacity = QSlider(Qt.Horizontal)
             opacity.setRange(15, 100)
             opacity.setSingleStep(5)
-            opacity.setSuffix(" %")
-            opacity.setValue(int(round(float(c.get("opacity", 1.0)) * 100)))
-            prev = QPushButton("Aperçu")
-            prev.clicked.connect(lambda _=False, k=key: self._preview(k))
+            opacity.setPageStep(10)
             w = {"enabled": en, "anchor": anchor, "x": x, "y": y, "scale": scale, "style": style,
                  "opacity": opacity}
             self.ov_widgets[key] = w
+            self._set_overlay_form(key, self.cfg["overlays"][key])
+            anchor_name.setText(ANCHOR_LABELS[anchor.currentData()])
             for wd in (anchor, x, y, scale, style, opacity):
-                sig = wd.currentIndexChanged if isinstance(wd, QComboBox) else wd.valueChanged
+                sig = wd.currentIndexChanged if isinstance(wd, (QComboBox, AnchorPicker)) else wd.valueChanged
                 sig.connect(lambda *_a, k=key: self._live_preview(k))
 
+            prev = QPushButton("Aperçu")
+            prev.setToolTip("Affiche l'overlay quelques secondes avec de fausses données ; il suit tes réglages")
+            prev.clicked.connect(lambda _=False, k=key: self._preview(k))
+            defaults = QPushButton("Valeurs par défaut")
+            defaults.clicked.connect(lambda _=False, k=key: self._set_overlay_form(k, config_mod.DEFAULTS["overlays"][k]))
             head = QHBoxLayout()
-            head.addWidget(label(title, "h2"), 1)
-            head.addWidget(en)
+            head.addWidget(en, 1)
+            head.addWidget(defaults)
             head.addWidget(prev)
-            grid = QGridLayout()
-            grid.setHorizontalSpacing(10)
+
+            offsets = QGridLayout()
+            offsets.setHorizontalSpacing(8)
+            offsets.addWidget(label("Décalage X", "hint"), 0, 0)
+            offsets.addWidget(x, 0, 1)
+            offsets.addWidget(label("Décalage Y", "hint"), 1, 0)
+            offsets.addWidget(y, 1, 1)
+            where = QVBoxLayout()
+            where.addWidget(anchor_name)
+            where.addLayout(offsets)
+            position = QHBoxLayout()
+            position.addWidget(anchor, 0, Qt.AlignTop)
+            position.addSpacing(18)
+            position.addLayout(where)
+            position.addStretch(1)
+
+            body = QWidget()
+            body.setObjectName("plain")
+            grid = QGridLayout(body)
+            grid.setContentsMargins(0, 6, 0, 0)
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(14)
+            grid.setColumnMinimumWidth(0, 70)
             grid.addWidget(label("Style", "hint"), 0, 0)
-            grid.addWidget(style, 0, 1, 1, 3)
-            grid.addWidget(label("Position", "hint"), 1, 0)
-            grid.addWidget(anchor, 1, 1, 1, 3)
-            grid.addWidget(label("Décalage X", "hint"), 2, 0)
-            grid.addWidget(x, 2, 1)
-            grid.addWidget(label("Décalage Y", "hint"), 2, 2)
-            grid.addWidget(y, 2, 3)
-            grid.addWidget(label("Taille", "hint"), 3, 0)
-            grid.addWidget(scale, 3, 1)
-            grid.addWidget(label("Opacité", "hint"), 3, 2)
-            grid.addWidget(opacity, 3, 3)
-            tabs.addTab(card(head, grid), title)
+            grid.addWidget(style, 0, 1)
+            grid.addWidget(label("Position", "hint"), 1, 0, Qt.AlignTop)
+            grid.addLayout(position, 1, 1)
+            grid.addWidget(label("Taille", "hint"), 2, 0)
+            grid.addLayout(slider_row(scale, "%"), 2, 1)
+            grid.addWidget(label("Opacité", "hint"), 3, 0)
+            grid.addLayout(slider_row(opacity, "%"), 3, 1)
+            body.setEnabled(en.isChecked())
+
+            def toggled(on, b=body, idx=i, t=title):
+                b.setEnabled(on)
+                tabs.setTabText(idx, t if on else f"{t} · masqué")
+
+            en.toggled.connect(toggled)
+            tabs.addTab(card(head, body), title)
+            toggled(en.isChecked())
 
         self.postgame_secs = QSpinBox()
         self.postgame_secs.setRange(5, 120)
         self.postgame_secs.setSuffix(" s")
+        self.postgame_secs.setMinimumWidth(90)
         self.postgame_secs.setValue(int(self.cfg.get("postgame_seconds", 25)))
         row = QHBoxLayout()
         row.addWidget(label("Durée de l'écran de fin de partie", "h2"), 1)
         row.addWidget(self.postgame_secs)
-        intro = label("Choisis le style, la place et l'opacité de chaque overlay. « Compact » et « Minimal » tiennent "
-                      "sur une ligne pour ne pas gêner le jeu. « Aperçu » affiche l'overlay quelques secondes par-dessus "
-                      "ton écran avec de fausses données, même sans le jeu, et suit tes réglages en direct.", "hint")
+        intro = label("« Compact » et « Minimal » tiennent sur une ligne pour ne pas gêner le jeu. Clique sur une case "
+                      "de la grille pour placer l'overlay ; « Aperçu » le montre par-dessus ton écran, même sans le jeu.",
+                      "hint")
         return scroll_page(intro, tabs, card(row))
+
+    def _set_overlay_form(self, key: str, c: dict) -> None:
+        w = self.ov_widgets[key]
+        w["enabled"].setChecked(bool(c.get("enabled", True)))
+        w["style"].setCurrentIndex(STYLES.index(c.get("style")) if c.get("style") in STYLES else 0)
+        w["anchor"].setCurrentIndex(ANCHORS.index(c["anchor"]) if c.get("anchor") in ANCHORS else 0)
+        w["x"].setValue(int(c.get("x", 0)))
+        w["y"].setValue(int(c.get("y", 0)))
+        w["scale"].setValue(int(round(float(c.get("scale", 1.0)) * 100)))
+        w["opacity"].setValue(int(round(float(c.get("opacity", 1.0)) * 100)))
 
     def _page_bindings(self) -> QWidget:
         self.bind_widgets: dict[str, dict] = {}
@@ -463,23 +646,22 @@ class SettingsWindow(QWidget):
             mode.addItem("Appuyer pour basculer", "toggle")
             mode.setCurrentIndex(1 if b.get("mode") == "toggle" else 0)
             self.bind_widgets[action] = {"key": key, "pad": pad, "mode": mode}
+            mode.setMinimumWidth(200)
+            head = QHBoxLayout()
+            head.addWidget(label(title, "h2"), 1)
+            head.addWidget(mode)
             row = QHBoxLayout()
             row.addWidget(key, 2)
             row.addWidget(pad, 3)
             row.addWidget(clear_pad)
-            mrow = QHBoxLayout()
-            mrow.addWidget(label("Mode", "hint"))
-            mrow.addWidget(mode, 1)
-            mrow.addStretch(1)
-            cards.append(card(label(title, "h2"), label(hints[action], "hint"), row, mrow))
+            cards.append(card(head, label(hints[action], "hint"), row))
         self.pad_status = label("", "hint")
-        info = label("Touche : clique sur ⌨ puis appuie sur la touche (Échap annule, Suppr efface). "
-                     "Manette : clique sur 🎮 puis appuie sur le bouton. La DualSense est lue en passif, "
-                     "comme le fait Rocket League : rien n'est envoyé à la manette.", "hint")
-        return scroll_page(card(label("Pavé tactile · freeplay uniquement", "h2"),
-                                label("Un appui affiche ou masque l'overlay de session en freeplay. "
-                                      "Le pavé tactile n'agit sur aucun overlay en match, à la fin "
-                                      "d'une partie ou dans les menus.", "hint")), info, self.pad_status, *cards)
+        pad_card = card(label("Manette", "h2"), self.pad_status,
+                        label("Clique sur ⌨ puis appuie sur une touche (Échap annule, Suppr efface), ou sur 🎮 puis "
+                              "sur un bouton. La manette est lue en passif, comme le fait Rocket League : rien ne lui "
+                              "est envoyé. Le pavé tactile est réservé au freeplay : un appui y affiche ou masque "
+                              "l'overlay de session, et il n'agit nulle part ailleurs.", "hint"))
+        return scroll_page(pad_card, *cards)
 
     def _page_remote(self) -> QWidget:
         r = self.cfg["remote_mmr"]
@@ -491,25 +673,33 @@ class SettingsWindow(QWidget):
         self.rm_key.setPlaceholderText("Clé API donnée par le propriétaire du serveur")
         show = QPushButton("Afficher")
         show.setCheckable(True)
-        show.toggled.connect(lambda on: self.rm_key.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password))
+        show.setMinimumWidth(90)
+        show.toggled.connect(lambda on: (self.rm_key.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password),
+                                         show.setText("Masquer" if on else "Afficher")))
         test = QPushButton("Tester la connexion")
         test.clicked.connect(self._test_remote)
         self.rm_result = label("", "hint")
-        grid = QGridLayout()
+        fields = QWidget()
+        fields.setObjectName("plain")
+        grid = QGridLayout(fields)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
         grid.addWidget(label("Adresse", "hint"), 0, 0)
         grid.addWidget(self.rm_url, 0, 1, 1, 2)
         grid.addWidget(label("Clé API", "hint"), 1, 0)
         grid.addWidget(self.rm_key, 1, 1)
         grid.addWidget(show, 1, 2)
-        trow = QHBoxLayout()
-        trow.addWidget(test)
-        trow.addWidget(self.rm_result, 1)
+        grid.addWidget(test, 2, 1, Qt.AlignLeft)
+        grid.addWidget(self.rm_result, 3, 1, 1, 2)
+        self.rm_fields = fields
+        self.rm_enabled.toggled.connect(fields.setEnabled)
+        fields.setEnabled(self.rm_enabled.isChecked())
         explain = label(
             "Le MMR des autres joueurs vient du serveur de ton ami, utilisé avec son accord. Il demande une clé "
             "API personnelle (en-tête X-API-Key) : demande-lui la tienne. L'app s'identifie comme « RLOverlay » "
             "et n'envoie qu'une requête groupée quand les joueurs de la partie changent. Sans serveur, l'overlay "
             "affiche ton historique avec ces joueurs.", "hint")
-        return scroll_page(card(self.rm_enabled, explain, grid, trow))
+        return scroll_page(card(self.rm_enabled, explain), card(fields))
 
     def _page_general(self) -> QWidget:
         self.g_focus = QCheckBox("N'afficher les overlays que quand Rocket League est au premier plan")
@@ -519,10 +709,11 @@ class SettingsWindow(QWidget):
             g = s.geometry()
             self.g_screen.addItem(f"Écran {i + 1} · {g.width()}×{g.height()}{' (principal)' if s == QApplication.primaryScreen() else ''}", i)
         self.g_screen.setCurrentIndex(min(int(self.cfg.get("screen_index", 0)), self.g_screen.count() - 1))
-        self.g_scale = QDoubleSpinBox()
-        self.g_scale.setRange(0.5, 2.5)
-        self.g_scale.setSingleStep(0.05)
-        self.g_scale.setValue(float(self.cfg.get("ui_scale", 1.0)))
+        self.g_scale = QSlider(Qt.Horizontal)
+        self.g_scale.setRange(50, 250)
+        self.g_scale.setSingleStep(5)
+        self.g_scale.setPageStep(10)
+        self.g_scale.setValue(int(round(float(self.cfg.get("ui_scale", 1.0)) * 100)))
         self.g_log = QLineEdit(self.cfg.get("launch_log_path", ""))
         self.g_log.setPlaceholderText(str(config_mod.default_launch_log() or "Détection automatique"))
         browse = QPushButton("Parcourir…")
@@ -530,21 +721,29 @@ class SettingsWindow(QWidget):
         self.g_port = QSpinBox()
         self.g_port.setRange(1024, 65535)
         self.g_port.setValue(int(self.cfg.get("statsapi_port", 49123)))
-        grid = QGridLayout()
-        grid.addWidget(label("Écran des overlays", "hint"), 0, 0)
-        grid.addWidget(self.g_screen, 0, 1, 1, 2)
-        grid.addWidget(label("Taille générale", "hint"), 1, 0)
-        grid.addWidget(self.g_scale, 1, 1)
-        grid.addWidget(label("Launch.log", "hint"), 2, 0)
-        grid.addWidget(self.g_log, 2, 1)
-        grid.addWidget(browse, 2, 2)
-        grid.addWidget(label("Port de l'API de stats", "hint"), 3, 0)
-        grid.addWidget(self.g_port, 3, 1)
+        self.g_port.setMinimumWidth(110)
+        display = QGridLayout()
+        display.setHorizontalSpacing(14)
+        display.addWidget(label("Écran des overlays", "hint"), 0, 0)
+        display.addWidget(self.g_screen, 0, 1)
+        display.addWidget(label("Taille générale", "hint"), 1, 0)
+        display.addLayout(slider_row(self.g_scale, "%"), 1, 1)
+        game = QGridLayout()
+        game.setHorizontalSpacing(14)
+        game.addWidget(label("Launch.log", "hint"), 0, 0)
+        game.addWidget(self.g_log, 0, 1)
+        game.addWidget(browse, 0, 2)
+        game.addWidget(label("Port de l'API de stats", "hint"), 1, 0)
+        game.addWidget(self.g_port, 1, 1, Qt.AlignLeft)
         data = QPushButton("Ouvrir le dossier des données")
         data.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_mod.data_dir()))))
+        data_row = QHBoxLayout()
+        data_row.addWidget(data)
+        data_row.addStretch(1)
         note = label("Le port doit correspondre à « Port » dans TAStatsAPI.ini (49123 par défaut). Le port et le "
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
-        return scroll_page(card(self.g_focus), card(grid, note), card(data))
+        return scroll_page(card(label("Affichage", "h2"), self.g_focus, display),
+                           card(label("Connexion au jeu", "h2"), game, note), card(data_row))
 
     # --- actions -------------------------------------------------------------------------------
 
@@ -552,15 +751,18 @@ class SettingsWindow(QWidget):
         # Windows garde une manette Bluetooth appairée « présente » même éteinte : seul un appui
         # prouve qu'elle est vraiment lue. On affiche donc les boutons enfoncés en direct.
         if not self.pad_count():
-            self.pad_status.setText("Aucune manette vue par Windows (branche-la ou connecte-la en Bluetooth).")
+            self.pad_status.setText("○ Aucune manette vue par Windows (branche-la ou connecte-la en Bluetooth).")
+            set_tone(self.pad_status, "warn")
             return
         pressed = self.pad_poll()
         if pressed:
             names = ", ".join(binding_label({k: v}) for k, v in sorted(pressed))
-            self.pad_status.setText(f"🎮 Manette lue · bouton enfoncé : {names}")
+            self.pad_status.setText(f"● Manette lue · bouton enfoncé : {names}")
+            set_tone(self.pad_status, "ok")
         else:
-            self.pad_status.setText("Manette connue de Windows · appuie sur un bouton pour vérifier qu'elle est "
+            self.pad_status.setText("○ Manette connue de Windows · appuie sur un bouton pour vérifier qu'elle est "
                                     "bien lue (une manette éteinte reste « connue » si elle est appairée).")
+            set_tone(self.pad_status, "hint")
 
     def _layout_from_form(self) -> dict:
         return {k: {"anchor": w["anchor"].currentData(), "x": w["x"].value(), "y": w["y"].value(),
@@ -619,9 +821,7 @@ class SettingsWindow(QWidget):
 
     def _set_result(self, text: str, kind: str) -> None:
         self.rm_result.setText(text)
-        self.rm_result.setObjectName(kind)
-        self.rm_result.style().unpolish(self.rm_result)
-        self.rm_result.style().polish(self.rm_result)
+        set_tone(self.rm_result, kind)
 
     def collect(self) -> dict:
         cfg = copy.deepcopy(self.cfg)
@@ -636,7 +836,7 @@ class SettingsWindow(QWidget):
         cfg["remote_mmr"].update(enabled=self.rm_enabled.isChecked(), url=self.rm_url.text().strip(),
                                  api_key=self.rm_key.text().strip())
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),
-                   screen_index=self.g_screen.currentData() or 0, ui_scale=round(self.g_scale.value(), 2),
+                   screen_index=self.g_screen.currentData() or 0, ui_scale=round(self.g_scale.value() / 100, 2),
                    launch_log_path=self.g_log.text().strip(), statsapi_port=self.g_port.value())
         return cfg
 
