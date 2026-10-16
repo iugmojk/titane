@@ -312,6 +312,85 @@ class TestEngine(unittest.TestCase):
         self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
         self.assertEqual(self.e.view()["session"]["wins"], 1)
 
+    def test_remote_requests_prioritize_opponents_and_retry_only_missing_players(self):
+        class Remote:
+            enabled = True
+
+            def __init__(self):
+                self.calls = []
+
+            def request(self, ids, force=False):
+                self.calls.append((ids, force))
+
+        remote = self.e.remote = Remote()
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))
+        self.assertEqual(remote.calls[0][0], ["epic:e1", "psn:999", "steam:111", ME_ID])
+        self.e.on_remote_result({"epic:e1": {"2v2": {"mmr": 1180}}}, None)
+        self.e.match["players"]["psn:999"]["present"] = False
+        for _ in range(3):
+            self.e.match["remote_retry_at"] = 0
+            self.e.tick()
+        self.assertEqual(len(remote.calls), 3)  # appel initial et deux nouvelles tentatives
+        self.assertEqual(set(remote.calls[1][0]), {ME_ID, "steam:111"})
+        self.assertEqual(set(remote.calls[2][0]), {ME_ID, "steam:111"})
+        self.assertFalse(remote.calls[1][1])
+
+    def test_remote_retries_stop_on_rate_limit_and_after_match_end(self):
+        class Remote:
+            enabled = True
+
+            def __init__(self):
+                self.calls = []
+
+            def request(self, ids, force=False):
+                self.calls.append(ids)
+
+        remote = self.e.remote = Remote()
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))
+        self.e.on_remote_result({}, "HTTP 429 · Limit")
+        self.e.match["remote_retry_at"] = 0
+        self.e.tick()
+        self.assertEqual(len(remote.calls), 1)
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        self.e.match["remote_retry_at"] = 0
+        self.e.tick()
+        self.assertEqual(len(remote.calls), 1)
+
+    def test_casual_mmr_is_never_replaced_by_ranked_server_mmr(self):
+        self.queue(64.1, playlist=2)  # 1382 casual
+        self.play("casual", 0, (3, 2))
+        self.e.mmr[2]["at"] = 0  # même si la valeur du log est ancienne
+        self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1139}}}, None)
+        v = self.e.view()
+        self.assertEqual(v["mmr"], 1382)
+        self.assertEqual(v["postgame"]["delta"], 9)
+        self.assertFalse(v["postgame"]["exact"])
+        self.assertEqual(self.store.last_snapshot(ME_ID, 2)["source"], "log")
+
+    def test_server_result_must_be_plausible_for_the_finished_match(self):
+        self.queue(50)
+        self.play("ranked", 0, (3, 2))
+        self.e.mmr[11]["at"] = 0
+        for mmr in (850, 1091, 1100, float("nan")):
+            self.e.on_remote_result({ME_ID: {"2v2": {"mmr": mmr}}}, None)
+            self.assertFalse(self.e.last_finished["exact"])
+            self.assertEqual(self.e.view()["mmr"], 1100)
+        self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1109}}}, None)
+        self.assertTrue(self.e.last_finished["exact"])
+        self.assertEqual(self.e.view()["postgame"]["delta"], 9)
+
+    def test_new_match_server_value_does_not_correct_previous_match(self):
+        self.queue(50)
+        self.play("first", 0, (3, 2))
+        self.queue(50, party=2)
+        self.e.on_stats_event("UpdateState", upd("next", ROSTER))
+        self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1127}}}, None)
+        self.assertFalse(self.e.last_finished["exact"])
+        self.assertEqual(self.e.last_finished["mmr_after"], 1109)
+        self.assertEqual(self.e.match["mmr_before"], 1100)
+
     def test_winner_in_update_finishes_match_without_matchended(self):
         self.queue(50)
         d = upd("won", ROSTER, (5, 3))
@@ -362,6 +441,13 @@ class TestEngine(unittest.TestCase):
         self.e.on_stats_event("UpdateState", d)
         self.assertEqual(self.e.match["playlist"], 11)
         self.assertEqual(self.e.match["mmr_before"], 1100)
+
+    def test_old_log_mmr_cannot_correct_a_finished_match(self):
+        self.queue(50)
+        self.play("ranked", 0, (3, 2))
+        self.e.on_log_event(LogEvent("mmr", {"mu": 39, "playlist": 11,
+                                             "at": self.e.last_finished["ended_at"] - 10}), False)
+        self.assertFalse(self.e.last_finished["exact"])
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import __version__
 from .ranks import mu_to_mmr
@@ -179,10 +180,14 @@ class RemoteMmr(threading.Thread):
         self.cfg = cfg
         self.sample_path = sample_path
         self.on_result = on_result  # (résultats, erreur éventuelle)
-        self._q: queue.Queue[list[str]] = queue.Queue()
+        self._q: queue.Queue[list[tuple[str, bool]]] = queue.Queue()
         self._cache: dict[str, tuple[float, dict]] = {}
+        self._cache_lock = threading.Lock()
+        self._queued: set[str] = set()
+        self._forced_queued: set[str] = set()
+        self._inflight: set[str] = set()
         self._last_call = 0.0
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
         self.last_error: str | None = None
 
     @property
@@ -190,50 +195,82 @@ class RemoteMmr(threading.Thread):
         return bool(self.cfg.get("enabled") and self.cfg.get("url"))
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
         self._q.put([])
 
     def request(self, ids: list[str], force: bool = False) -> None:
         """Demande les MMR de ces joueurs (ceux encore en cache sont servis tout de suite)."""
-        if not self.enabled:
+        if not self.enabled or self._stop_event.is_set():
             return
         ttl = float(self.cfg.get("cache_minutes", 10)) * 60
         now = time.time()
-        cached = {i: self._cache[i][1] for i in ids if i in self._cache and now - self._cache[i][0] < ttl}
+        with self._cache_lock:
+            if force:
+                self._forced_queued.update(i for i in ids if i in self._queued)
+            cached = {i: self._cache[i][1] for i in dict.fromkeys(ids)
+                      if not force and i in self._cache and now - self._cache[i][0] < ttl}
+            missing = [(i, force) for i in dict.fromkeys(ids)
+                       if i not in cached and i not in self._queued and (force or i not in self._inflight)]
+            self._queued.update(i for i, _ in missing)
+            if missing:
+                self._q.put(missing)
         if cached:
             self.on_result(cached, None)
-        missing = [i for i in ids if force or i not in cached]
-        if missing:
-            self._q.put(missing)
+
+    def _publish(self, results: dict[str, dict]) -> None:
+        if self._stop_event.is_set() or not results:
+            return
+        with self._cache_lock:
+            now = time.time()
+            for pid, val in results.items():
+                self._cache[pid] = (now, val)
+        self.on_result(results, None)
 
     def run(self) -> None:
-        while not self._stop.is_set():
-            ids = self._q.get()
-            if self._stop.is_set():
+        while not self._stop_event.is_set():
+            requests = self._q.get()
+            if self._stop_event.is_set():
                 return
             # Regroupe les demandes arrivées entre-temps
             while not self._q.empty():
-                ids += self._q.get_nowait()
-            ids = sorted(set(ids))
-            if not ids:
+                requests += self._q.get_nowait()
+            if not requests:
                 continue
             wait = float(self.cfg.get("min_interval_sec", 15)) - (time.time() - self._last_call)
-            if wait > 0 and self._stop.wait(wait):
+            if wait > 0 and self._stop_event.wait(wait):
                 return
+            # Inclut aussi les joueurs apparus pendant l'attente réglementaire.
+            while not self._q.empty():
+                requests += self._q.get_nowait()
+            force_by_id = {}
+            for pid, force in requests:
+                force_by_id[pid] = force_by_id.get(pid, False) or force
+            ttl = float(self.cfg.get("cache_minutes", 10)) * 60
+            with self._cache_lock:
+                now = time.time()
+                ids = [i for i, force in force_by_id.items()
+                       if force or i in self._forced_queued or i not in self._cache
+                       or now - self._cache[i][0] >= ttl]
+                self._queued.difference_update(force_by_id)
+                self._forced_queued.difference_update(force_by_id)
+                self._inflight.update(ids)
+            if not ids:
+                continue
             self._last_call = time.time()
             try:
-                results = self._fetch(ids)
+                self._fetch(ids)
                 self.last_error = None
-                now = time.time()
-                for pid, val in results.items():
-                    self._cache[pid] = (now, val)
-                self.on_result(results, None)
             except Exception as e:  # réseau, HTTP, JSON… : l'overlay retombe sur l'historique
                 self.last_error = str(e)[:200]
-                self.on_result({}, self.last_error)
+                if not self._stop_event.is_set():
+                    self.on_result({}, self.last_error)
+            finally:
+                with self._cache_lock:
+                    self._inflight.difference_update(ids)
 
     def _fetch(self, ids: list[str]) -> dict[str, dict]:
-        return fetch_players(self.cfg, ids, self.sample_path)
+        return fetch_players(self.cfg, ids, self.sample_path, on_partial=self._publish,
+                             cancelled=self._stop_event.is_set)
 
 
 class HttpError(RuntimeError):
@@ -278,9 +315,12 @@ def _save_sample(sample_path: Path | None, payload) -> None:
 # Modes demandés à l'adresse « un joueur » (1v1, 2v2, 3v3 classés)
 SINGLE_SKILLS = "10,11,13"
 MAX_SINGLE_CALLS = 6
+MAX_SINGLE_WORKERS = 2
 
 
-def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None) -> dict[str, dict]:
+def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None,
+                  on_partial: Callable[[dict[str, dict]], None] | None = None,
+                  cancelled: Callable[[], bool] | None = None) -> dict[str, dict]:
     """{id_joueur: {'2v2': {'mmr': …}, …}}. Lève RuntimeError si le serveur refuse.
 
     1. Requête groupée GET /players?ids=a,b,c (une seule requête pour toute la partie).
@@ -294,34 +334,66 @@ def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None) ->
     for suffix in ("/players", "/player"):
         if base.endswith(suffix):
             base = base[: -len(suffix)]
+    ids = list(dict.fromkeys(ids))
+    cancelled = cancelled or (lambda: False)
     out: dict[str, dict] = {}
+    if cancelled():
+        return out
     try:
         payload = _get_json(cfg, f"{base}/players?{urllib.parse.urlencode({'ids': ','.join(ids)}, safe=':,')}")
         _save_sample(sample_path, payload)
         out = parse_players_response(payload, ids)
     except HttpError as e:
-        if e.code in (401, 403):
-            raise  # clé absente ou refusée : inutile d'insister joueur par joueur
+        if e.code in (401, 403, 429):
+            raise  # clé refusée ou limite atteinte : inutile d'insister joueur par joueur
     except (RuntimeError, ValueError):
         pass  # réponse groupée en erreur ou illisible (ex. un joueur invalide) : on passe au cas par cas
+    if out and on_partial and not cancelled():
+        on_partial(dict(out))
     missing = [i for i in ids if i not in out and ":" in i][:MAX_SINGLE_CALLS]
     last_error: Exception | None = None
-    for pid in missing:
+    abort = threading.Event()
+
+    def fetch_one(pid):
+        if cancelled() or abort.is_set():
+            return None
         plat, raw_id = pid.split(":", 1)
         url = (f"{base}/player/{urllib.parse.quote(plat, safe='')}/{urllib.parse.quote(raw_id, safe='')}"
                f"?skills={SINGLE_SKILLS}")
         try:
-            payload = _get_json(cfg, url)
+            return _get_json(cfg, url)
         except HttpError as e:
-            if e.code in (401, 403):
-                raise
-            last_error = e
-            continue
-        if sample_path is not None:
-            _save_sample(sample_path.with_name("remote_sample_player.json"), payload)
-        pls = _playlists_of(payload)
-        if pls:
-            out[pid] = pls
+            if e.code in (401, 403, 429):
+                abort.set()
+            raise
+
+    if missing and not cancelled():
+        with ThreadPoolExecutor(max_workers=MAX_SINGLE_WORKERS, thread_name_prefix="MmrPlayer") as pool:
+            futures = {pool.submit(fetch_one, pid): pid for pid in missing}
+            for future in as_completed(futures):
+                if cancelled():
+                    for pending in futures:
+                        pending.cancel()
+                    break
+                pid = futures[future]
+                try:
+                    payload = future.result()
+                except (RuntimeError, ValueError) as e:
+                    if isinstance(e, HttpError) and e.code in (401, 403, 429):
+                        for pending in futures:
+                            pending.cancel()
+                        raise
+                    last_error = e
+                    continue
+                if payload is None:
+                    continue
+                if sample_path is not None:
+                    _save_sample(sample_path.with_name("remote_sample_player.json"), payload)
+                pls = _playlists_of(payload)
+                if pls:
+                    out[pid] = pls
+                    if on_partial:
+                        on_partial({pid: pls})
     if not out and last_error is not None:
         raise last_error
     return out

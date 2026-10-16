@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 import time
+import math
 from typing import Callable
 
 from .launchlog import LogEvent, normalize_primary_id
@@ -14,6 +15,9 @@ from .store import Store
 QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
 REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemander son propre MMR
 LEAVE_GRACE_SEC = 2        # laisse arriver MatchEnded après la sortie du serveur
+MAX_REMOTE_MATCH_DELTA = 40  # au-delà, impossible d'attribuer la valeur serveur à une seule partie
+REMOTE_ROSTER_RETRY_SEC = 30
+MAX_ROSTER_RETRIES = 2
 
 
 class Engine:
@@ -91,13 +95,14 @@ class Engine:
         prev = self.mmr.get(pl)
         if prev is None or at >= prev.get("at", 0):
             self.mmr[pl] = {"mmr": mmr, "mu": d["mu"], "tier": d.get("tier"), "at": at, "source": "log"}
-        self._resolve_exact(pl, mmr, at)
+        if not replay:
+            self._resolve_exact(pl, mmr, at)
         self._touch(derived=True)
 
     def _resolve_exact(self, pl: int, mmr: float, at: float) -> None:
         """Le vrai MMR après un match n'apparaît qu'à la recherche suivante : on corrige l'estimation."""
         for p in reversed(self._pending_exact):
-            if p["playlist"] == pl and at >= p["ended_at"] - 30:
+            if p["playlist"] == pl and at >= p["ended_at"]:
                 self.store.set_match_mmr_after(p["match_id"], mmr, True)
                 if self.last_finished and self.last_finished["match_id"] == p["match_id"]:
                     self.last_finished["mmr_after"] = mmr
@@ -238,11 +243,14 @@ class Engine:
         if guid and self.queued and now - self.queued["at"] < QUEUE_WINDOW_SEC:
             pl = self.queued["playlist"]
             self.queued = None  # consommé : une partie privée suivante ne le réutilisera pas
+        # Une valeur reçue après la prochaine partie ne peut plus corriger la précédente.
+        self._pending_exact = [p for p in self._pending_exact if p["playlist"] != pl]
         before = self.mmr.get(pl, {}).get("mmr") if pl is not None else None
         self.match = {
             "guid": guid, "playlist": pl, "ranked": is_ranked(pl), "started_at": now, "players": {},
             "my_team": None, "score": [0, 0], "overtime": False, "arena": None, "ended": False,
             "mmr_before": before, "offline": not guid, "encounters": {},
+            "remote_retry_at": now + REMOTE_ROSTER_RETRY_SEC, "remote_retries": 0,
         }
         self.phase = "match"
         return self.match
@@ -254,7 +262,10 @@ class Engine:
         ids = [p["id"] for p in m["players"].values() if p["id"] and not p["is_me"]]
         m["encounters"] = self.store.encounters(self.account["id"], ids, exclude_match_guid=m["guid"] or None)
         if self.remote is not None and not m["offline"]:
-            all_ids = [p["id"] for p in m["players"].values() if p["id"]]
+            # Les adversaires passent avant notre propre profil dans le repli individuel.
+            roster = sorted(m["players"].values(), key=lambda p: (
+                p["team"] == m["my_team"], p["is_me"]))
+            all_ids = [p["id"] for p in roster if p["id"] and p.get("present") is not False]
             self.remote.request(all_ids)
 
     def _finish(self, winner) -> None:
@@ -351,27 +362,46 @@ class Engine:
         with self.lock:
             self.remote_error = error
             for pid, pls in results.items():
-                self.remote_mmr[pid] = pls
+                self.remote_mmr[pid] = {k: v for k, v in pls.items()
+                                        if isinstance(v.get("mmr"), (int, float))
+                                        and math.isfinite(v["mmr"])}
             me = self.account["id"] if self.account else None
             if me and me in results:
-                self._apply_remote_self(results[me])
+                self._apply_remote_self(self.remote_mmr[me])
             self._touch()
 
     def _apply_remote_self(self, pls: dict) -> None:
         now = time.time()
-        for pl, cur in list(self.mmr.items()) + ([(self.last_finished["playlist"], None)] if self.last_finished else []):
+        modes = set(self.mmr)
+        if "2v2" in pls:
+            modes.add(11)  # le profil peut donner notre rang 2v2 avant toute recherche ranked
+        if self.last_finished:
+            modes.add(self.last_finished["playlist"])
+        for pl in modes:
+            if not is_ranked(pl):
+                continue  # les endpoints serveur donnent du ranked, jamais le MMR casual
+            cur = self.mmr.get(pl)
             key = playlist_key(pl)
             if key is None or key not in pls:
                 continue
             val = float(pls[key]["mmr"])
+            if not math.isfinite(val):
+                continue
             lf = self.last_finished
-            if lf and lf["playlist"] == pl and not lf["exact"] and lf["mmr_before"] is not None \
-                    and abs(val - lf["mmr_before"]) >= 0.5 and now - lf["ended_at"] < 600:
+            pending = lf and any(p["match_id"] == lf["match_id"] for p in self._pending_exact)
+            active = self.match and not self.match.get("ended") and self.match["playlist"] == pl
+            delta = val - lf["mmr_before"] if lf and lf["mmr_before"] is not None else None
+            plausible = (delta is not None and 0.5 <= abs(delta) <= MAX_REMOTE_MATCH_DELTA
+                         and ((lf["result"] == "W" and delta > 0) or (lf["result"] in ("L", "A") and delta < 0)))
+            if pending and lf["playlist"] == pl and not lf["exact"] and not active \
+                    and plausible and now - lf["ended_at"] < 60:
                 lf["mmr_after"], lf["exact"] = val, True
                 if lf["match_id"]:
                     self.store.set_match_mmr_after(lf["match_id"], val, True)
                 self._pending_exact = [p for p in self._pending_exact if p["match_id"] != lf["match_id"]]
-            if cur is None or cur.get("source") != "log" or now - cur.get("at", 0) > 60:
+            if pending and lf["playlist"] == pl and not lf["exact"] and not plausible:
+                continue
+            if not active and (cur is None or cur.get("source") != "log" or now - cur.get("at", 0) > 60):
                 self.mmr[pl] = {"mmr": val, "mu": None, "tier": None, "at": now, "source": "remote"}
                 self.store.add_snapshot(self.account["id"], pl, val, None, None, "remote", now)
         self._derived = None
@@ -382,6 +412,18 @@ class Engine:
         """Appelé ~1×/s par l'interface : expirations et relances différées."""
         with self.lock:
             now = time.time()
+            m = self.match
+            if self.remote is not None and m and not m.get("ended") and not m["offline"] \
+                    and "left_at" not in m and m["remote_retries"] < MAX_ROSTER_RETRIES \
+                    and now >= m["remote_retry_at"]:
+                missing = [p["id"] for p in m["players"].values()
+                           if p["id"] and p.get("present") is not False and p["id"] not in self.remote_mmr]
+                m["remote_retries"] += 1
+                m["remote_retry_at"] = now + REMOTE_ROSTER_RETRY_SEC
+                # Une clé refusée ou une limite serveur ne se résout pas en insistant.
+                blocked = self.remote_error and any(f"HTTP {code}" in self.remote_error for code in (401, 403, 429))
+                if missing and not blocked:
+                    self.remote.request(missing)
             if self.match and not self.match.get("ended") and "left_at" in self.match \
                     and now - self.match["left_at"] >= LEAVE_GRACE_SEC:
                 self._finalize(None)

@@ -86,9 +86,16 @@ Le rang et la division affichés pour les autres joueurs sont ceux du serveur ; 
 - L'app s'identifie comme `RLOverlay/<version>` et n'envoie **qu'une requête groupée** quand les joueurs
   de la partie changent (au plus une toutes les 15 s, cache de 10 min par joueur). Si la requête groupée
   échoue à cause d'un seul joueur invalide (`502 UPSTREAM_ERROR`), l'app interroge
-  `/player/{plateforme}/{id}` joueur par joueur ; une clé refusée (401/403) arrête tout de suite.
-- Ton propre MMR est redemandé quelques secondes après chaque match : l'écran de fin passe d'une
-  estimation (`≈ +9`) au chiffre exact sans attendre la recherche suivante.
+  `/player/{plateforme}/{id}` avec au maximum deux appels simultanés, en priorité pour les adversaires.
+  Chaque rang s'affiche dès réception, sans attendre les joueurs plus lents. Une clé refusée (401/403)
+  ou une limite serveur (429) arrête les nouvelles requêtes.
+- Les demandes identiques en attente sont regroupées. Pendant une partie, les profils encore manquants
+  sont retentés au maximum deux fois, à 30 secondes d'intervalle, sans redemander les profils reçus
+  ni ceux des joueurs partis. Une actualisation forcée de ton MMR n'affiche pas d'abord l'ancien cache.
+- Ton propre MMR est redemandé quelques secondes après chaque match. Les valeurs serveur concernent
+  uniquement les modes classés : elles ne remplacent jamais le MMR casual. Une correction de fin de
+  partie doit correspondre au résultat, rester dans une variation de 40 MMR et arriver avant la
+  partie suivante, dans la minute qui suit. Sinon l'estimation attend la prochaine recherche.
 - La première réponse réussie est enregistrée dans `%APPDATA%\RLOverlay\remote_sample.json`. Si le format
   n'est pas reconnu, le test le signale et ce fichier sert à adapter l'analyse.
 - Serveur indisponible ou clé absente : l'overlay affiche ton historique avec ces joueurs à la place.
