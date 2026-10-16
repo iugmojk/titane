@@ -21,11 +21,21 @@ ANCHOR_LABELS = {
     "middle-left": "Au milieu à gauche", "center": "Au centre", "middle-right": "Au milieu à droite",
     "bottom-left": "En bas à gauche", "bottom-center": "En bas au centre", "bottom-right": "En bas à droite",
 }
-STYLES = ["compact", "minimal", "card"]
+# L'ordre des trois premiers est stable (anciennes configs) ; les suivants habillent les mêmes mises en page
+STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
+          "card-neon", "card-light"]
 STYLE_LABELS = {
     "compact": "Compact (une ligne, fond discret)",
     "minimal": "Minimal (texte seul, sans fond)",
     "card": "Carte (détaillée)",
+    "esport": "Esport (bandeau incliné, façon broadcast)",
+    "neon": "Néon (contour lumineux à la couleur du rang)",
+    "light": "Clair (verre blanc, texte sombre)",
+    "outline": "Contour (presque transparent, liseré)",
+    "arcade": "Arcade (rétro, pixel)",
+    "icon": "Icône (logo de rang + MMR seulement)",
+    "card-neon": "Carte néon (détaillée)",
+    "card-light": "Carte claire (détaillée)",
 }
 OVERLAY_LABELS = {
     "ingame": "En partie",

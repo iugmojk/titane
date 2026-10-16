@@ -345,3 +345,19 @@ class TestSettingsWindow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStylesInSync(unittest.TestCase):
+    def test_python_and_overlay_style_lists_match(self):
+        import re
+
+        html = (Path(__file__).resolve().parent.parent / "web" / "overlay.html").read_text(encoding="utf-8")
+        m = re.search(r"const ALL_STYLES = \[(.*?)\];", html, re.S)
+        self.assertIsNotNone(m)
+        js = re.findall(r'"([a-z-]+)"', m.group(1))
+        self.assertEqual(js, config_mod.STYLES)
+        self.assertEqual(set(config_mod.STYLE_LABELS), set(config_mod.STYLES))
+        self.assertEqual(config_mod.STYLES[:3], ["compact", "minimal", "card"])  # ordre historique conservé
+        for st in config_mod.STYLES:
+            if st not in ("compact", "card"):
+                self.assertIn(f".st-{st}", html, f"aucun habillage CSS pour le style {st}")

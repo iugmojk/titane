@@ -35,6 +35,20 @@ touche ou un bouton de manette, historique.
 - **Minimal** : même contenu, sans fond, texte avec ombre portée (façon HUD esport).
 - **Carte** : panneau détaillé (courbe de MMR, liste des parties, etc.).
 
+Habillages du même contenu sur une ligne :
+
+- **Esport** : bandeau incliné façon broadcast, liseré à la couleur du rang.
+- **Néon** : fond sombre, contour et chiffres lumineux à la couleur du rang.
+- **Clair** : verre blanc, texte sombre.
+- **Contour** : presque transparent, simple liseré blanc.
+- **Arcade** : rétro, police à chasse fixe, cadre pixel et lignes de balayage.
+- **Icône** : le strict minimum, logo de rang et MMR (en fin de partie : verdict et variation).
+
+Et deux variantes de la carte détaillée : **Carte néon** et **Carte claire**.
+
+Un style inconnu (config éditée à la main) retombe sur Compact. Pour les comparer sans le jeu :
+`overlay.html?demo&icons&scene=Galerie`, puis le sélecteur de style de la barre de démo.
+
 Par défaut, tout est rangé là où le HUD de Rocket League laisse de la place : en partie en bas à gauche,
 fin de partie en bandeau sous le tableau des scores, joueurs à droite, session à gauche.
 
