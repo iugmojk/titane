@@ -410,7 +410,7 @@ function renderPlayers(s) {
           ${badge(r.rank, 30)}
           <div style="min-width:0"><div class="name"><span class="plat">${esc((r.platform || "").toUpperCase())}</span>${esc(r.name)}</div>
             <div class="sub">${sub}${other ? ` · ${other}` : ""}</div></div>
-          <div class="val"><div class="num">${fmt(r.mmr)}</div><div class="rk">${r.rank ? `${esc(r.rank.name)}${r.rank.division ? " · " + r.rank.division : ""}` : (r.mmr == null ? "MMR inconnu" : "")}</div></div>
+          <div class="val"><div class="num">${fmt(r.mmr)}</div><div class="rk">${r.rank_mode ? esc(r.rank_mode) + " · " : ""}${r.rank ? `${esc(r.rank.name)}${r.rank.division ? " · " + r.rank.division : ""}` : (r.mmr == null ? "MMR inconnu" : "")}</div></div>
         </div>`;
       }).join("")}</div>`;
   };
@@ -557,7 +557,7 @@ function renderPlayersCompact(s) {
     if (!rows.length) return "";
     return `<div class="cx-team" style="--tc:${t === 0 ? "var(--blue)" : "var(--orange)"}">${rows.map((r) => `
       <div class="cx-prow ${r.is_me ? "me" : ""}">${badge(r.rank, 22)}<span class="nm">${esc(r.name)}</span>
-        <span class="mm">${fmt(r.mmr)}</span><span class="en">${r.rank ? esc(shortRank(r.rank.name)) + (r.rank.division ? " · " + r.rank.division : "") : ""}${enc(r) ? ` · ${enc(r)}` : ""}</span></div>`).join("")}</div>`;
+        <span class="mm">${fmt(r.mmr)}</span><span class="en">${r.rank_mode ? esc(r.rank_mode) + " · " : ""}${r.rank ? esc(shortRank(r.rank.name)) + (r.rank.division ? " · " + r.rank.division : "") : (r.rank_mode ? "MMR inconnu" : "")}${enc(r) ? ` · ${enc(r)}` : ""}</span></div>`).join("")}</div>`;
   }).join("");
   const warn = s.remote.enabled && s.remote.error ? `<div class="cx-sub" style="margin-top:6px">⚠ serveur MMR indisponible</div>` : "";
   $("players").innerHTML = html + warn;

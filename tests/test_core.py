@@ -449,6 +449,85 @@ class TestEngine(unittest.TestCase):
                                              "at": self.e.last_finished["ended_at"] - 10}), False)
         self.assertFalse(self.e.last_finished["exact"])
 
+    def test_opponent_rank_always_uses_ranked_doubles(self):
+        for playlist in (10, 11, 13, 2, None):
+            with self.subTest(playlist=playlist):
+                self.e.match = None
+                self.e.queued = None
+                if playlist is not None:
+                    self.queue(50, playlist=playlist)
+                self.e.on_stats_event("UpdateState", upd(f"G-{playlist}", ROSTER))
+                self.e.on_remote_result({"epic:e1": {
+                    "2v2": {"mmr": 1139, "tier": "Champion I", "division": "Division III"},
+                    "1v1": {"mmr": 740, "tier": "Platinum III", "division": "Division I"},
+                    "3v3": {"mmr": 795, "tier": "Platinum III", "division": "Division II"},
+                }}, None)
+                view = self.e.view()
+                rows = {r["name"]: r for r in view["players"]["rows"]}
+                opp = rows["Opp1"]
+                self.assertEqual(opp["mmr"], 1139)
+                self.assertEqual((opp["rank"]["name"], opp["rank"]["division"]), ("Champion I", "III"))
+                self.assertTrue(opp["rank"]["exact"])
+                self.assertEqual(opp["rank_mode"], "2v2")
+                self.assertEqual(opp["other_modes"], {"1v1": 740, "3v3": 795})
+                self.assertEqual(view["ingame"]["playlist"]["id"], playlist)
+                self.assertEqual(rows["VtIrad"]["rank_mode"], "2v2")
+                # La même sélection reste active après la fin de partie.
+                self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+                opp = next(r for r in self.e.view()["players"]["rows"] if r["name"] == "Opp1")
+                self.assertEqual(opp["mmr"], 1139)
+                self.assertEqual(opp["rank"]["division"], "III")
+
+    def test_missing_opponent_doubles_rank_does_not_use_another_mode(self):
+        self.queue(50, playlist=10)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))
+        self.e.on_remote_result({"epic:e1": {"1v1": {"mmr": 900}}}, None)
+        opp = next(r for r in self.e.view()["players"]["rows"] if r["name"] == "Opp1")
+        self.assertIsNone(opp["mmr"])
+        self.assertIsNone(opp["rank"])
+        self.assertEqual(opp["rank_mode"], "2v2")
+        self.assertEqual(opp["other_modes"], {"1v1": 900})
+
+    def test_all_four_players_show_doubles_ranks_in_casual(self):
+        self.queue(64.1, playlist=2)  # notre vrai MMR casual est 1382
+        self.e.on_stats_event("UpdateState", upd("casual", ROSTER))
+        ratings = {ME_ID: 1139, "steam:111": 1200, "epic:e1": 1180, "psn:999": 1140}
+        self.e.on_remote_result({pid: {
+            "2v2": {"mmr": mmr, "tier": "Champion I", "division": "Division III"},
+            "1v1": {"mmr": 700}, "3v3": {"mmr": 800},
+        } for pid, mmr in ratings.items()}, None)
+        v = self.e.view()
+        rows = {r["name"]: r for r in v["players"]["rows"]}
+        for name, mmr in (("VtIrad", 1139), ("Mate", 1200), ("Opp1", 1180), ("Opp2", 1140)):
+            with self.subTest(player=name):
+                self.assertEqual(rows[name]["mmr"], mmr)
+                self.assertEqual(rows[name]["rank_mode"], "2v2")
+                self.assertEqual(rows[name]["rank"]["name"], "Champion I")
+                self.assertEqual(rows[name]["rank"]["division"], "III")
+                self.assertTrue(rows[name]["rank"]["exact"])
+        self.assertEqual(v["mmr"], 1382)
+        self.assertEqual(self.e.match["mmr_before"], 1382)
+        self.assertEqual(self.e.mmr[11]["mmr"], 1139)
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        self.assertEqual(self.e.view()["postgame"]["delta"], 9)
+
+    def test_own_player_row_uses_doubles_log_in_another_mode(self):
+        self.queue(50.1456, playlist=11)
+        self.queue(64.1, playlist=2)
+        self.e.on_stats_event("UpdateState", upd("casual", ROSTER))
+        me = next(r for r in self.e.view()["players"]["rows"] if r["is_me"])
+        self.assertEqual(me["mmr"], 1103)
+        self.assertEqual(me["rank"]["name"], "Champion I")
+        self.assertEqual(self.e.view()["mmr"], 1382)
+
+    def test_mate_without_doubles_rank_does_not_borrow_casual_or_other_rank(self):
+        self.queue(64.1, playlist=2)
+        self.e.on_stats_event("UpdateState", upd("casual", ROSTER))
+        self.e.on_remote_result({"steam:111": {"1v1": {"mmr": 700}}}, None)
+        mate = next(r for r in self.e.view()["players"]["rows"] if r["name"] == "Mate")
+        self.assertIsNone(mate["mmr"])
+        self.assertIsNone(mate["rank"])
+
 
 if __name__ == "__main__":
     unittest.main()

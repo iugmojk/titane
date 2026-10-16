@@ -82,6 +82,10 @@ Format réel (vérifié le 2026-10-11) : `GET /players?ids=epic:…,steam:…` �
 `data.players[] = {player: {platform, platformUserId}, ranks: [{playlistId, tier, division, mmr, played}]}`.
 Le rang et la division affichés pour les autres joueurs sont ceux du serveur ; un mode `played: false`
 (« Unranked, 100 MMR ») est traité comme sans MMR.
+Pour tous les joueurs du tableau (toi, tes coéquipiers et les adversaires), le rang, la division et
+le MMR affichés sont toujours ceux du **ranked 2v2**,
+même dans un autre mode ou une partie privée. Si le 2v2 est indisponible, ils restent inconnus.
+Ton MMR en partie et les variations de fin de partie restent ceux du mode joué, séparés de ce tableau.
 
 - L'app s'identifie comme `RLOverlay/<version>` et n'envoie **qu'une requête groupée** quand les joueurs
   de la partie changent (au plus une toutes les 15 s, cache de 10 min par joueur). Si la requête groupée

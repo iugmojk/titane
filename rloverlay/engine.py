@@ -598,27 +598,32 @@ class Engine:
             players = None
             src = m if m is not None else None
             if src is not None:
-                key = playlist_key(src["playlist"])
                 rows = []
                 for p in src["players"].values():
                     if p.get("present") is False and not src.get("ended"):
                         continue
                     r = self.remote_mmr.get(p["id"] or "", {})
-                    entry = r.get(key) if key else None
+                    # Le tableau compare tous les joueurs sur le même mode classé.
+                    rank_pl = 11
+                    key = playlist_key(rank_pl)
+                    entry = r.get(key) if key and is_ranked(rank_pl) else None
                     pmmr = entry["mmr"] if entry else None
-                    if p["is_me"] and pmmr is None:
-                        pmmr = my_mmr
-                    if entry and entry.get("tier") and is_ranked(src["playlist"]):
+                    my_doubles_mmr = self.mmr.get(11, {}).get("mmr")
+                    if p["is_me"] and my_doubles_mmr is not None:
+                        if pmmr is None or abs(pmmr - my_doubles_mmr) >= 0.5:
+                            entry = None
+                        pmmr = my_doubles_mmr
+                    if entry and entry.get("tier") and is_ranked(rank_pl):
                         prank = self.ranks.info_exact(key, pmmr, entry.get("tier"), entry.get("division"))
                     else:
-                        prank = self._rank(src["playlist"], pmmr)
+                        prank = self._rank(rank_pl, pmmr)
                     enc = src["encounters"].get(p["id"] or "")
                     rows.append({
                         "name": p["name"], "team": p["team"], "is_me": p["is_me"], "bot": p["bot"],
                         "mate": src["my_team"] is not None and p["team"] == src["my_team"],
                         "platform": (p["id"] or "bot:").split(":")[0],
                         "score": p.get("score"), "goals": p.get("goals"),
-                        "mmr": pmmr, "rank": prank,
+                        "mmr": pmmr, "rank": prank, "rank_mode": "2v2" if not p["bot"] else None,
                         "other_modes": {k: round(v["mmr"]) for k, v in r.items() if k != key},
                         "encounters": enc,
                     })
