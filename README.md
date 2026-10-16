@@ -26,7 +26,7 @@ touche ou un bouton de manette, historique.
 |---|---|
 | Session | victoires, défaites, progression MMR et série en cours en direct ; bouton **Réinitialiser les stats de session** ; choix d'inclure les parties casual |
 | Affichage | un onglet par overlay : affiché ou non, **style**, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
-| Raccourcis | pavé tactile réservé au freeplay ; pour les autres actions : une touche clavier et / ou un bouton de manette, mode « Maintenir » ou « Appuyer pour basculer » |
+| Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
 | Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
 
@@ -61,11 +61,9 @@ Un style inconnu (config éditée à la main) retombe sur Compact. Pour les comp
 Par défaut, tout est rangé là où le HUD de Rocket League laisse de la place : en partie en bas à gauche,
 fin de partie en bandeau sous le tableau des scores, joueurs à droite, session à gauche.
 
-Par défaut : `Tab` maintenu montre les joueurs, comme le tableau des scores du jeu ; `F8` masque tout.
-Le **pavé tactile bascule uniquement l'overlay de session en freeplay** : un appui masque, le suivant
-réaffiche. Il ne commande aucun overlay en match, à la fin d'une partie ou dans les menus, même si une
-ancienne configuration l'avait associé à une autre action. Un appui commencé hors freeplay ne compte
-pas si le bouton est encore maintenu en y entrant.
+Par défaut : `Tab` **ou le pavé tactile** maintenus montrent les joueurs, comme le tableau des scores
+du jeu ; `F8` masque tout. Le pavé tactile est un bouton comme les autres : il peut être associé à
+n'importe quelle action dans Paramètres → Raccourcis.
 
 ## MMR des autres joueurs
 

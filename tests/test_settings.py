@@ -34,9 +34,24 @@ class TestConfigMigration(unittest.TestCase):
         self.assertEqual(cfg["bindings"]["hide_all"]["key"], 0x77)
         self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 2})
 
-    def test_v1_to_v3_keeps_choices(self):
+    def test_v3_gives_touchpad_back_to_players(self):
+        # La v3 avait réservé le pavé tactile au freeplay ; la v4 le rend à « Afficher les joueurs »
+        cfg = config_mod.migrate({"config_version": 3, "bindings": {
+            "players": {"pad": None, "key": 9, "mode": "hold"}, "hide_all": {"pad": None, "key": 0x77}}})
+        self.assertEqual(cfg["config_version"], 4)
+        self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 14})
+        self.assertIsNone(cfg["bindings"]["hide_all"]["pad"])
+        # Un autre bouton déjà choisi est conservé
+        cfg = config_mod.migrate({"config_version": 3, "bindings": {"players": {"pad": {"button": 2}}}})
+        self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 2})
+        # Pavé déjà utilisé par une autre action : on ne crée pas de doublon
+        cfg = config_mod.migrate({"config_version": 3, "bindings": {
+            "players": {"pad": None}, "session": {"pad": {"button": 14}}}})
+        self.assertIsNone(cfg["bindings"]["players"]["pad"])
+
+    def test_v1_to_v4_keeps_choices(self):
         cfg = config_mod._merge(config_mod.DEFAULTS, config_mod.migrate(V1))
-        self.assertEqual(cfg["config_version"], 3)
+        self.assertEqual(cfg["config_version"], 4)
         self.assertFalse(cfg["count_casual"])
         self.assertEqual(cfg["postgame_seconds"], 30)
         self.assertFalse(cfg["overlays"]["postgame"]["enabled"])
@@ -45,7 +60,7 @@ class TestConfigMigration(unittest.TestCase):
         self.assertEqual(cfg["bindings"]["hide_all"]["key"], 0x78)
         self.assertEqual(cfg["bindings"]["hide_all"]["key_label"], "F9")
         self.assertEqual(cfg["bindings"]["players"]["key"], 9)
-        self.assertIsNone(cfg["bindings"]["players"]["pad"])
+        self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 14})  # pavé tactile par défaut
         self.assertEqual(cfg["remote_mmr"]["url"], config_mod.DEFAULT_REMOTE_URL)
         self.assertFalse(cfg["remote_mmr"]["enabled"])
         self.assertNotIn("players_hotkey_vk", cfg)
@@ -67,35 +82,17 @@ class TestConfigMigration(unittest.TestCase):
 
 
 class TestGamepadAndBindings(unittest.TestCase):
-    def test_touchpad_toggles_only_in_freeplay_and_never_global_actions(self):
-        b = {a: {"pad": {"button": 14}, "mode": "toggle"}
-             for a in ("players", "session", "hide_all")}
+    def test_touchpad_is_an_ordinary_button(self):
+        # Plus de réservation au freeplay : le pavé déclenche l'action à laquelle il est associé
+        b = {"players": {"pad": {"button": 14}, "mode": "hold"},
+             "session": {"pad": {"button": 14}, "mode": "toggle"}}
         t = BindingTracker()
-        pad = {("button", 14)}
-        for phase in ("idle", "match", "postgame"):
-            t.update(b, lambda k: False, set(), freeplay=phase == "freeplay")
-            st = t.update(b, lambda k: False, pad, freeplay=phase == "freeplay")
-            self.assertTrue(t.freeplay_visible)
-            self.assertFalse(any(st.values()))
-        # Entrer en freeplay avec le bouton déjà maintenu ne produit aucun toggle.
-        t.update(b, lambda k: False, pad, freeplay=True)
-        self.assertTrue(t.freeplay_visible)
-        t.update(b, lambda k: False, set(), freeplay=True)
-        t.update(b, lambda k: False, pad, freeplay=True)
-        self.assertFalse(t.freeplay_visible)
-        t.update(b, lambda k: False, pad, freeplay=True)
-        self.assertFalse(t.freeplay_visible)
-        t.update(b, lambda k: False, set(), freeplay=True)
-        t.update(b, lambda k: False, pad, freeplay=True)
-        self.assertTrue(t.freeplay_visible)
-        self.assertFalse(any(t.state.values()))
-
-    def test_touchpad_pressed_without_focus_does_not_toggle_on_focus_return(self):
-        t = BindingTracker()
-        pad = {("button", 14)}
-        t.update({}, lambda k: False, pad, freeplay=True, enabled=False)
-        t.update({}, lambda k: False, pad, freeplay=True, enabled=True)
-        self.assertTrue(t.freeplay_visible)
+        st = t.update(b, lambda k: False, {("button", 14)})
+        self.assertTrue(st["players"])
+        self.assertTrue(st["session"])
+        st = t.update(b, lambda k: False, set())
+        self.assertFalse(st["players"])
+        self.assertTrue(st["session"])  # bascule : reste affiché après relâchement
 
     def test_pressed_inputs(self):
         # Croix (bouton 2) + pavé tactile (14) + croix directionnelle vers le haut
@@ -123,7 +120,7 @@ class TestGamepadAndBindings(unittest.TestCase):
             return vk in keys
 
         self.assertEqual(t.update(b, kd, set()), {"players": False, "session": False, "hide_all": False})
-        self.assertFalse(t.update(b, kd, {("button", 14)})["players"])  # réservé au freeplay
+        self.assertTrue(t.update(b, kd, {("button", 14)})["players"])  # pavé tactile maintenu
         self.assertFalse(t.update(b, kd, set())["players"])
         keys.add(9)
         self.assertTrue(t.update(b, kd, set())["players"])  # Tab maintenu
@@ -471,7 +468,7 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertIsNone(b.pad)
         state["pressed"] = {("button", 1), ("button", 14)}
         b._tick()
-        self.assertIsNone(b.pad)
+        self.assertEqual(b.pad, {"button": 14})  # le pavé tactile s'associe comme n'importe quel bouton
         self.assertIn("Pavé tactile", b.text())
 
 

@@ -275,9 +275,7 @@ class App:
         focused = self.preview or not self.cfg.get("only_when_game_focused", True) or game_focused()
 
         pressed = self.pads.poll()
-        st = self.tracker.update(self.cfg.get("bindings", {}), key_down, pressed, enabled=focused,
-                                 freeplay=self.engine.phase == "freeplay")
-        self.engine.set_freeplay_visible(self.tracker.freeplay_visible)
+        st = self.tracker.update(self.cfg.get("bindings", {}), key_down, pressed, enabled=focused)
         if st["hide_all"] != self.hidden:
             self._set_hidden(st["hide_all"])
         self.engine.set_flag("players", st["players"])

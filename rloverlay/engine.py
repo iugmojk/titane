@@ -44,7 +44,6 @@ class Engine:
         self.remote_mmr: dict[str, dict] = {}  # id joueur -> {"2v2": {"mmr": …}, …}
         self.remote_error: str | None = None
         self.flags = {"players": False, "session": False}  # touches / boutons maintenus ou basculés
-        self.freeplay_visible = True
         self._pending_exact: list[dict] = []   # parties terminées qui attendent leur vrai MMR
         self._remote_self_at = 0.0
         self._derived: dict | None = None      # cache des stats tirées de la base
@@ -446,12 +445,6 @@ class Engine:
     def set_players_key(self, down: bool) -> None:
         self.set_flag("players", down)
 
-    def set_freeplay_visible(self, visible: bool) -> None:
-        with self.lock:
-            if self.freeplay_visible != visible:
-                self.freeplay_visible = visible
-                self._touch()
-
     def reset_session(self) -> None:
         """Nouvelle session de statistiques, sans modifier l'historique ni le match en cours."""
         with self.lock:
@@ -568,8 +561,7 @@ class Engine:
                 "ingame": bool(in_match and self._ov_enabled("ingame")),
                 "postgame": bool(self.phase == "postgame" and self.last_finished and self._ov_enabled("postgame")),
                 "players": bool(players_on and m is not None and self._ov_enabled("players")),
-                "session": bool(self._ov_enabled("session")
-                                and (self.phase != "freeplay" or self.freeplay_visible) and (
+                "session": bool(self._ov_enabled("session") and (
                     self.phase == "freeplay" or session_on or (players_on and m is None))),
             }
 

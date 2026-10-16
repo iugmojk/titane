@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import APP_NAME
 
-CONFIG_VERSION = 3
+CONFIG_VERSION = 4
 
 # Serveur MMR de l'ami qui a autorisé son utilisation (une clé API personnelle est requise)
 DEFAULT_REMOTE_URL = ""
@@ -74,7 +74,7 @@ DEFAULTS: dict = {
     "postgame_seconds": 25,
     # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
     "bindings": {
-        "players": {"key": 0x09, "key_label": "Tab", "pad": None, "mode": "hold"},
+        "players": {"key": 0x09, "key_label": "Tab", "pad": {"button": 14}, "mode": "hold"},
         "session": {"key": 0, "key_label": "", "pad": None, "mode": "toggle"},
         "hide_all": {"key": 0x77, "key_label": "F8", "pad": None, "mode": "toggle"},
     },
@@ -141,6 +141,15 @@ def migrate(user: dict) -> dict:
             if isinstance(binding, dict) and binding.get("pad") == {"button": 14}:
                 binding["pad"] = None
         user["config_version"] = 3
+    if user.get("config_version", 1) < 4:
+        # v4 : le pavé tactile n'est plus réservé au freeplay. On lui rend « Afficher les joueurs »
+        # (retiré par la v3), sauf si l'utilisateur a choisi un autre bouton ou l'utilise ailleurs.
+        bindings = user.get("bindings", {})
+        players = bindings.get("players")
+        used = any(isinstance(b, dict) and b.get("pad") == {"button": 14} for b in bindings.values())
+        if isinstance(players, dict) and not players.get("pad") and not used:
+            players["pad"] = {"button": 14}
+        user["config_version"] = 4
     return user
 
 

@@ -267,10 +267,6 @@ class PadCaptureButton(QPushButton):
         self._baseline &= now  # un bouton relâché puis ré-appuyé compte
         if new:
             kind, val = sorted(new)[0]
-            if (kind, val) == ("button", 14):
-                self._timer.stop()
-                self.setText("Pavé tactile réservé au freeplay")
-                return
             self.pad = {kind: val}
             self._timer.stop()
             self._refresh()
@@ -628,8 +624,8 @@ class SettingsWindow(QWidget):
         self.bind_widgets: dict[str, dict] = {}
         cards = []
         hints = {
-            "players": "Montre les joueurs, leur MMR et ton bilan contre eux. Par défaut : Tab, "
-                       "comme le tableau des scores du jeu.",
+            "players": "Montre les joueurs, leur MMR et ton bilan contre eux. Par défaut : Tab ou le pavé "
+                       "tactile, comme le tableau des scores du jeu.",
             "session": "Montre le récap de ta session (courbe de MMR, dernières parties) à tout moment.",
             "hide_all": "Cache ou réaffiche tous les overlays.",
         }
@@ -659,8 +655,8 @@ class SettingsWindow(QWidget):
         pad_card = card(label("Manette", "h2"), self.pad_status,
                         label("Clique sur ⌨ puis appuie sur une touche (Échap annule, Suppr efface), ou sur 🎮 puis "
                               "sur un bouton. La manette est lue en passif, comme le fait Rocket League : rien ne lui "
-                              "est envoyé. Le pavé tactile est réservé au freeplay : un appui y affiche ou masque "
-                              "l'overlay de session, et il n'agit nulle part ailleurs.", "hint"))
+                              "est envoyé. Par défaut, maintenir le pavé tactile affiche les joueurs, comme le "
+                              "tableau des scores du jeu.", "hint"))
         return scroll_page(pad_card, *cards)
 
     def _page_remote(self) -> QWidget:
