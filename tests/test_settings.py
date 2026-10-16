@@ -310,6 +310,37 @@ class TestSettingsWindow(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_session_reset_is_immediate_without_saving_other_settings(self):
+        from rloverlay.settings import SettingsWindow
+
+        cfg = config_mod._merge(config_mod.DEFAULTS, {})
+        saved = []
+        state = {"wins": 3, "losses": 2, "mmr_delta": 9, "playlist": "2v2 classé"}
+        resets = []
+
+        def reset():
+            resets.append(True)
+            state.update(wins=0, losses=0, mmr_delta=0)
+
+        w = SettingsWindow(cfg, on_save=saved.append, on_preview=lambda d, l: None,
+                           pad_poll=lambda: set(), pad_count=lambda: 0, account=lambda: None,
+                           session=lambda: state, on_reset_session=reset)
+        self.assertEqual(w.nav.currentRow(), 0)
+        self.assertEqual(w.page_title.text(), "Session")
+        self.assertEqual(w.session_metrics["wins"].text(), "3")
+        self.assertFalse(w.btn_save.isEnabled())
+        w.g_casual.setChecked(not cfg["count_casual"])
+        self.assertTrue(w.btn_save.isEnabled())
+        w.reset_stats.click()
+        self.assertEqual(resets, [True])
+        self.assertEqual(w.session_metrics["wins"].text(), "0")
+        self.assertEqual(w.session_metrics["mmr_delta"].text(), "+0")
+        self.assertFalse(saved)
+        self.assertTrue(w.btn_save.isEnabled())
+        w.nav.setCurrentRow(1)
+        self.assertEqual(w.page_title.text(), "Affichage")
+        w.close()
+
     def test_collect_roundtrip_and_preview(self):
         from rloverlay.settings import SettingsWindow
 

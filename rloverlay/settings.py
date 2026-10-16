@@ -13,7 +13,7 @@ from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout,
-    QWidget,
+    QWidget, QTabWidget,
 )
 
 from . import APP_NAME, __version__
@@ -28,6 +28,10 @@ QSS = """
 QWidget { background: #050507; color: #C9C9D1; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 13px; }
 QLabel#title { color: #F4F4F6; font-size: 20px; font-weight: 600; }
 QLabel#brand { color: #8B7CFF; font-size: 15px; font-weight: 700; letter-spacing: 1px; }
+QLabel#metric { color: #F4F4F6; font-size: 30px; font-weight: 700; }
+QTabWidget::pane { border: none; }
+QTabBar::tab { background: #15151B; color: #A0A0AE; padding: 10px 14px; margin-right: 4px; border-radius: 6px; }
+QTabBar::tab:selected { background: #2A2542; color: #D6CEFF; }
 QLabel#h2 { color: #F4F4F6; font-size: 14px; font-weight: 600; background: transparent; }
 QLabel#hint { color: #8E8E9A; font-size: 12px; background: transparent; }
 QLabel#ok { color: #4ADE80; background: transparent; }
@@ -42,8 +46,10 @@ QPushButton { background: rgba(255,255,255,0.08); color: #F4F4F6; border: 1px so
               border-radius: 8px; padding: 6px 12px; }
 QPushButton:hover { background: rgba(255,255,255,0.14); }
 QPushButton:pressed { background: rgba(255,255,255,0.2); }
+QPushButton:disabled { background: #111115; color: #62626F; border-color: #26262D; }
 QPushButton#primary { background: #F4F4F6; color: #0B0B0D; border: none; font-weight: 600; padding: 8px 18px; }
 QPushButton#primary:hover { background: #FFFFFF; }
+QPushButton#primary:disabled { background: #24242B; color: #767682; }
 QPushButton[capturing="true"] { background: rgba(139,124,255,0.25); border-color: #8B7CFF; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: rgba(255,255,255,0.06); color: #F4F4F6;
               border: 1px solid rgba(255,255,255,0.14); border-radius: 7px; padding: 5px 8px; min-height: 18px; }
@@ -217,30 +223,35 @@ class PadCaptureButton(QPushButton):
 class SettingsWindow(QWidget):
     def __init__(self, cfg: dict, *, on_save: Callable[[dict], None], on_preview: Callable[[str, dict], None],
                  pad_poll: Callable[[], set], pad_count: Callable[[], int],
-                 account: Callable[[], dict | None], icon=None):
+                 account: Callable[[], dict | None], icon=None,
+                 session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None):
         super().__init__()
         self.cfg = copy.deepcopy(cfg)
         self.on_save, self.on_preview = on_save, on_preview
         self.pad_poll, self.pad_count, self.account = pad_poll, pad_count, account
+        self.session, self.on_reset_session = session, on_reset_session
         self.setWindowTitle(f"{APP_NAME} — Paramètres")
         if icon is not None:
             self.setWindowIcon(icon)
         check = (Path(__file__).resolve().parent / "assets" / "check.svg").as_posix()
         self.setStyleSheet(QSS.replace("__CHECK__", check))
-        self.resize(900, 640)
+        self.resize(980, 720)
+        self.setMinimumSize(820, 600)
 
-        nav = QListWidget()
+        nav = self.nav = QListWidget()
         nav.setObjectName("nav")
         nav.setFixedWidth(200)
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.pages = QStackedWidget()
-        for name, page in (("Overlays", self._page_overlays()), ("Touches & manette", self._page_bindings()),
-                           ("MMR des joueurs", self._page_remote()), ("Général", self._page_general())):
+        page_specs = (("Session", "Tes statistiques, à ton rythme", self._page_session()),
+                      ("Affichage", "Un overlay discret, à ta place", self._page_overlays()),
+                      ("Raccourcis", "Clavier et manette", self._page_bindings()),
+                      ("Rangs des joueurs", "Les rangs de tes adversaires", self._page_remote()),
+                      ("Avancé", "Écran et connexion au jeu", self._page_general()))
+        for name, description, page in page_specs:
             nav.addItem(QListWidgetItem(name))
             self.pages.addWidget(page)
-        nav.currentRowChanged.connect(self.pages.setCurrentIndex)
-        nav.setCurrentRow(0)
 
         side = QVBoxLayout()
         side.addWidget(label("RLOVERLAY", "brand"))
@@ -252,16 +263,20 @@ class SettingsWindow(QWidget):
         self.status = label("", "hint")
         btn_cancel = QPushButton("Fermer")
         btn_cancel.clicked.connect(self.close)
-        btn_save = QPushButton("Enregistrer")
+        btn_save = self.btn_save = QPushButton("Enregistrer")
         btn_save.setObjectName("primary")
         btn_save.clicked.connect(self._save)
+        btn_save.setEnabled(False)
         foot = QHBoxLayout()
         foot.addWidget(self.status, 1)
         foot.addWidget(btn_cancel)
         foot.addWidget(btn_save)
 
         main = QVBoxLayout()
-        main.addWidget(label("Paramètres", "title"))
+        self.page_title = label("", "title")
+        self.page_description = label("", "hint")
+        main.addWidget(self.page_title)
+        main.addWidget(self.page_description)
         main.addWidget(self.pages, 1)
         main.addLayout(foot)
 
@@ -271,6 +286,30 @@ class SettingsWindow(QWidget):
         root.addLayout(side)
         root.addLayout(main, 1)
 
+        def navigate(index):
+            self.pages.setCurrentIndex(index)
+            self.page_title.setText(page_specs[index][0])
+            self.page_description.setText(page_specs[index][1])
+
+        nav.currentRowChanged.connect(navigate)
+        nav.setCurrentRow(0)
+        for widget in self.findChildren(QWidget):
+            if isinstance(widget, QCheckBox):
+                widget.toggled.connect(self._mark_dirty)
+            elif isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(self._mark_dirty)
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+                widget.valueChanged.connect(self._mark_dirty)
+            elif isinstance(widget, QLineEdit):
+                widget.textChanged.connect(self._mark_dirty)
+            elif isinstance(widget, (KeyCaptureButton, PadCaptureButton)):
+                widget.changed.connect(self._mark_dirty)
+
+        self._session_timer = QTimer(self)
+        self._session_timer.timeout.connect(self._refresh_session)
+        self._session_timer.start(1000)
+        self._refresh_session()
+
         self._pad_timer = QTimer(self)
         self._pad_timer.timeout.connect(self._refresh_pads)
         self._pad_timer.start(100)
@@ -278,9 +317,61 @@ class SettingsWindow(QWidget):
 
     # --- pages ---------------------------------------------------------------------------------
 
+    def _page_session(self) -> QWidget:
+        self.session_metrics = {}
+        metrics = QHBoxLayout()
+        for key, title in (("wins", "Victoires"), ("losses", "Défaites"), ("mmr_delta", "MMR de la session")):
+            value = label("—", "metric")
+            self.session_metrics[key] = value
+            metrics.addWidget(card(label(title, "hint"), value), 1)
+        metric_row = QWidget()
+        metric_row.setLayout(metrics)
+        self.session_info = label("", "hint")
+        self.reset_stats = QPushButton("Réinitialiser les stats de session")
+        self.reset_stats.setEnabled(self.on_reset_session is not None)
+        self.reset_stats.clicked.connect(self._reset_session)
+        self.session_feedback = label("", "ok")
+        self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
+        self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
+        return scroll_page(metric_row, self.session_info,
+                           card(label("Une nouvelle session", "h2"),
+                                label("Tu passes du casual au ranked ? Remets les victoires, défaites, séries et "
+                                      "la progression de session à zéro. Tes rangs et ton historique sont conservés. "
+                                      "Si une partie est en cours, son résultat comptera dans la nouvelle session.", "hint"),
+                                self.reset_stats, self.session_feedback),
+                           card(label("Parties comptabilisées", "h2"), self.g_casual,
+                                label("Décoche cette option pour compter uniquement les matchs classés. "
+                                      "Le bouton de remise à zéro agit immédiatement ; les réglages "
+                                      "s'appliquent avec « Enregistrer ».", "hint")))
+
+    def _refresh_session(self) -> None:
+        if not self.session:
+            self.session_info.setText("Les statistiques apparaîtront avec l'application en cours d'exécution.")
+            return
+        state = self.session()
+        for key, widget in self.session_metrics.items():
+            value = state.get(key)
+            widget.setText("—" if value is None else f"{value:+d}" if key == "mmr_delta" else str(value))
+        st = state.get("streak") or {}
+        streak = f" · Série : {st['count']} {'victoires' if st.get('type') == 'W' else 'défaites'}" if st.get("count") else ""
+        self.session_info.setText(f"{state.get('playlist', 'Mode inconnu')}{streak} · "
+                                  f"{'Jeu connecté' if state.get('connected') else 'En attente du jeu'}")
+
+    def _reset_session(self) -> None:
+        if self.on_reset_session:
+            self.on_reset_session()
+            self._refresh_session()
+            self.session_feedback.setText("Nouvelle session démarrée · historique conservé")
+
+    def _mark_dirty(self, *args) -> None:
+        dirty = self.collect() != self.cfg
+        self.btn_save.setEnabled(dirty)
+        self.status.setText("Modifications non enregistrées" if dirty else "")
+
     def _page_overlays(self) -> QWidget:
         self.ov_widgets: dict[str, dict] = {}
-        cards = []
+        tabs = QTabWidget()
+        tabs.setMinimumHeight(350)
         for key, title in OVERLAY_LABELS.items():
             c = self.cfg["overlays"][key]
             en = QCheckBox("Activé")
@@ -336,7 +427,7 @@ class SettingsWindow(QWidget):
             grid.addWidget(scale, 3, 1)
             grid.addWidget(label("Opacité", "hint"), 3, 2)
             grid.addWidget(opacity, 3, 3)
-            cards.append(card(head, grid))
+            tabs.addTab(card(head, grid), title)
 
         self.postgame_secs = QSpinBox()
         self.postgame_secs.setRange(5, 120)
@@ -348,7 +439,7 @@ class SettingsWindow(QWidget):
         intro = label("Choisis le style, la place et l'opacité de chaque overlay. « Compact » et « Minimal » tiennent "
                       "sur une ligne pour ne pas gêner le jeu. « Aperçu » affiche l'overlay quelques secondes par-dessus "
                       "ton écran avec de fausses données, même sans le jeu, et suit tes réglages en direct.", "hint")
-        return scroll_page(intro, *cards, card(row))
+        return scroll_page(intro, tabs, card(row))
 
     def _page_bindings(self) -> QWidget:
         self.bind_widgets: dict[str, dict] = {}
@@ -421,8 +512,6 @@ class SettingsWindow(QWidget):
         return scroll_page(card(self.rm_enabled, explain, grid, trow))
 
     def _page_general(self) -> QWidget:
-        self.g_casual = QCheckBox("Compter les parties casual dans les victoires, défaites et séries")
-        self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
         self.g_focus = QCheckBox("N'afficher les overlays que quand Rocket League est au premier plan")
         self.g_focus.setChecked(bool(self.cfg.get("only_when_game_focused", True)))
         self.g_screen = QComboBox()
@@ -455,7 +544,7 @@ class SettingsWindow(QWidget):
         data.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_mod.data_dir()))))
         note = label("Le port doit correspondre à « Port » dans TAStatsAPI.ini (49123 par défaut). Le port et le "
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
-        return scroll_page(card(self.g_casual, self.g_focus), card(grid, note), card(data))
+        return scroll_page(card(self.g_focus), card(grid, note), card(data))
 
     # --- actions -------------------------------------------------------------------------------
 
@@ -554,5 +643,6 @@ class SettingsWindow(QWidget):
     def _save(self) -> None:
         self.cfg = self.collect()
         self.on_save(copy.deepcopy(self.cfg))
+        self.btn_save.setEnabled(False)
         self.status.setText("Enregistré ✓")
-        QTimer.singleShot(2500, lambda: self.status.setText(""))
+        QTimer.singleShot(2500, self._mark_dirty)

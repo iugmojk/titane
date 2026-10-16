@@ -209,7 +209,8 @@ class App:
             self.settings_win = SettingsWindow(
                 self.cfg, on_save=self.apply_config, on_preview=self.preview_layout,
                 pad_poll=lambda: self.pads.pressed, pad_count=lambda: self.pads.connected,
-                account=lambda: self.engine.account, icon=make_icon())
+                account=lambda: self.engine.account, icon=make_icon(),
+                session=self.engine.session_summary, on_reset_session=self.engine.reset_session)
         self.settings_win.show()
         self.settings_win.raise_()
         self.settings_win.activateWindow()
@@ -233,6 +234,9 @@ class App:
         act_settings = QAction("Paramètres…")
         act_settings.triggered.connect(self.open_settings)
         menu.addAction(act_settings)
+        act_reset = QAction("Réinitialiser les stats de session")
+        act_reset.triggered.connect(self.engine.reset_session)
+        menu.addAction(act_reset)
         menu.addSeparator()
         self.tray.activated.connect(
             lambda reason: self.open_settings() if reason == QSystemTrayIcon.DoubleClick else None)
@@ -254,7 +258,7 @@ class App:
         menu.addAction(act_cfg)
         menu.addSeparator()
         menu.addAction(act_quit)
-        self._actions = [act_settings, act_data, act_cfg, act_quit]  # garder des références
+        self._actions = [act_settings, act_reset, act_data, act_cfg, act_quit]  # garder des références
         self.tray.setContextMenu(menu)
         self.tray.show()
         if not self.log_path:

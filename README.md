@@ -24,10 +24,17 @@ touche ou un bouton de manette, historique.
 
 | Page | Contenu |
 |---|---|
-| Overlays | pour chaque overlay : activé ou non, **style** (Compact, Minimal, Carte), position (9 ancres + décalage X/Y), taille, **opacité**, bouton « Aperçu » qui l'affiche quelques secondes avec de fausses données et suit les réglages en direct |
-| Touches & manette | pavé tactile réservé au freeplay ; pour « Afficher les joueurs », « Afficher la session » et « Masquer / afficher tout » : une touche clavier et / ou un bouton de manette (DualSense : Croix, Rond, croix directionnelle…), mode « Maintenir » ou « Appuyer pour basculer » |
-| MMR des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Général | casual comptées ou non, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
+| Session | victoires, défaites, progression MMR et série en direct ; bouton **Réinitialiser les stats de session** ; choix d'inclure les parties casual |
+| Affichage | un onglet par overlay : activé ou non, **style** (Compact, Minimal, Carte), position (9 ancres + décalage X/Y), taille, **opacité**, bouton « Aperçu » qui suit les réglages en direct |
+| Raccourcis | pavé tactile réservé au freeplay ; pour les autres actions : une touche clavier et / ou un bouton de manette, mode « Maintenir » ou « Appuyer pour basculer » |
+| Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
+| Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
+
+La remise à zéro agit immédiatement et repart à 0 victoire / 0 défaite, sans effacer les parties
+enregistrées, les joueurs croisés ni tes rangs. La série, les dernières parties et la courbe de session
+repartent aussi de zéro. Une partie en cours continue normalement et son résultat compte dans la
+nouvelle session. Le même bouton est accessible par clic droit sur l'icône de l'app.
+Les autres changements sont signalés comme non enregistrés et s'appliquent avec « Enregistrer ».
 
 ### Styles
 

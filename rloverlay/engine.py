@@ -28,6 +28,7 @@ class Engine:
         self.dirty = True
 
         self.session_start = time.time()
+        self._session_history_since = self.session_start - 6 * 3600
         self.account: dict | None = None
         self.stats_connected = False
         self.queued: dict | None = None        # dernière recherche : {"playlist", "at"}
@@ -409,6 +410,24 @@ class Engine:
                 self.freeplay_visible = visible
                 self._touch()
 
+    def reset_session(self) -> None:
+        """Nouvelle session de statistiques, sans modifier l'historique ni le match en cours."""
+        with self.lock:
+            self.session_start = time.time()
+            self._session_history_since = self.session_start
+            if self.phase == "postgame":
+                self.phase = "idle"
+            if self.match and self.match.get("ended"):
+                self.match = None
+            self._touch(derived=True)
+
+    def session_summary(self) -> dict:
+        with self.lock:
+            pl = self._focus_playlist()
+            return {**self._session_block(pl), "playlist": playlist_name(pl),
+                    "streak": self._streak(pl), "connected": self.stats_connected,
+                    "started_at": self.session_start}
+
     def _ov_enabled(self, name: str) -> bool:
         ov = self.cfg.get("overlays", {}).get(name, True)
         return bool(ov.get("enabled", True) if isinstance(ov, dict) else ov)
@@ -444,7 +463,8 @@ class Engine:
             return {"type": None, "count": 0}
         cache = self._derived_stats()["streaks"]
         if pl not in cache:
-            t, n = self.store.streak(self.account["id"], pl, include_casual=self._count_casual())
+            t, n = self.store.streak(self.account["id"], pl, include_casual=self._count_casual(),
+                                     since=self.session_start)
             cache[pl] = {"type": t, "count": n}
         return cache[pl]
 
@@ -465,7 +485,7 @@ class Engine:
         wins = sum(1 for m in counted if m["result"] == "W")
         losses = len(counted) - wins
         same = [m for m in counted if m["playlist"] == pl]
-        delta = None
+        delta = 0 if not same and self.mmr.get(pl) else None
         if same and self.mmr.get(pl):
             first_before = same[-1]["mmr_before"]
             if first_before is not None:
@@ -520,7 +540,7 @@ class Engine:
 
             postgame = None
             lf = self.last_finished
-            if lf:
+            if lf and lf["ended_at"] >= self.session_start:
                 after = lf["mmr_after"]
                 postgame = {
                     "result": lf["result"], "score_my": lf["score_my"], "score_opp": lf["score_opp"],
@@ -566,7 +586,7 @@ class Engine:
 
             session = None
             if self.account:
-                hist = self.store.mmr_history(self.account["id"], pl, since=self.session_start - 6 * 3600) \
+                hist = self.store.mmr_history(self.account["id"], pl, since=self._session_history_since) \
                     if pl is not None else []
                 recent = self._derived_stats()["session"][:8]
                 session = {

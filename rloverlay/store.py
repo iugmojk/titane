@@ -174,10 +174,11 @@ class Store:
             rows = self.db.execute(q, (acc_id, since, limit)).fetchall()
         return [dict(r) for r in rows]
 
-    def streak(self, acc_id: str, playlist: int | None = None, include_casual: bool = True) -> tuple[str | None, int]:
+    def streak(self, acc_id: str, playlist: int | None = None, include_casual: bool = True,
+               since: float = 0) -> tuple[str | None, int]:
         """Série en cours : ('W', 4) = 4 victoires d'affilée. Les abandons comptent comme défaites."""
-        q = "SELECT result FROM matches WHERE account_id = ? AND result IS NOT NULL"
-        args: list = [acc_id]
+        q = "SELECT result FROM matches WHERE account_id = ? AND result IS NOT NULL AND ended_at >= ?"
+        args: list = [acc_id, since]
         if playlist is not None:
             q += " AND playlist = ?"
             args.append(playlist)
