@@ -13,6 +13,7 @@ from .store import Store
 
 QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
 REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemander son propre MMR
+LEAVE_GRACE_SEC = 2        # laisse arriver MatchEnded après la sortie du serveur
 
 
 class Engine:
@@ -42,6 +43,7 @@ class Engine:
         self._pending_exact: list[dict] = []   # parties terminées qui attendent leur vrai MMR
         self._remote_self_at = 0.0
         self._derived: dict | None = None      # cache des stats tirées de la base
+        self._finished_guids: list[str] = []
 
     # ------------------------------------------------------------------ utilitaires internes --
 
@@ -108,24 +110,36 @@ class Engine:
         with self.lock:
             self.stats_connected = connected
             if not connected and self.phase in ("match", "freeplay"):
+                if self.match and not self.match.get("ended"):
+                    self._on_destroyed()
+                    self._touch()
+                    return
                 self.phase = "idle"
                 self.match = None
             self._touch()
 
     def on_stats_event(self, name: str, data: dict) -> None:
         with self.lock:
+            guid = data.get("MatchGuid") or ""
+            if guid and guid in self._finished_guids:
+                return
+            if name not in ("UpdateState", "MatchCreated", "MatchInitialized") and guid \
+                    and (not self.match or guid != self.match["guid"]):
+                return  # un événement de l'ancien serveur ne concerne pas le nouveau match
             if name == "UpdateState":
                 self._on_update(data)
             elif name == "MatchEnded":
                 self._finish(data.get("WinnerTeamNum"))
             elif name == "MatchDestroyed":
                 self._on_destroyed()
+            elif name == "PodiumStart":
+                self._finish_from_score()
             elif name in ("MatchCreated", "MatchInitialized"):
                 guid = data.get("MatchGuid") or ""
-                if self.match and self.match.get("ended"):
+                if self.match and self.match.get("ended") and guid != self.match["guid"]:
                     self.match = None  # la prochaine mise à jour démarrera une nouvelle partie
                 elif self.match and guid and self.match["guid"] and guid != self.match["guid"]:
-                    self._on_destroyed()
+                    self._on_destroyed(defer=False)
             elif name == "GoalScored":
                 if self.match:
                     self.match["last_goal"] = {
@@ -151,7 +165,8 @@ class Engine:
                 self._on_destroyed()  # on a quitté la partie sans recevoir MatchDestroyed
             if self.phase != next_phase and self.phase != "postgame":
                 self.phase = next_phase
-                self.match = None
+                if not self.match or self.match.get("ended"):
+                    self.match = None
                 self._touch()
             elif self.phase == "postgame" and time.time() >= self.postgame_until:
                 self.phase = next_phase
@@ -161,12 +176,17 @@ class Engine:
         m = self.match
         if m is None or (guid and m["guid"] and guid != m["guid"]) or (m.get("ended") and guid != m["guid"]):
             if m is not None and not m.get("ended"):
-                self._on_destroyed()
+                self._on_destroyed(defer=False)
             m = self._start_match(guid)
 
         if m.get("ended"):
             # Le jeu continue d'envoyer l'état pendant le podium : on fige le résultat
             return
+        m.pop("left_at", None)
+        actual_pl = game.get("PlaylistId")
+        if isinstance(actual_pl, int) and not isinstance(actual_pl, bool) and actual_pl != m["playlist"]:
+            m["playlist"], m["ranked"] = actual_pl, is_ranked(actual_pl)
+            m["mmr_before"] = self.mmr.get(actual_pl, {}).get("mmr")
 
         roster_changed = False
         my_id = self.account["id"] if self.account else None
@@ -192,15 +212,23 @@ class Engine:
             entry["present"] = key in current
 
         teams = {t.get("TeamNum"): t for t in game.get("Teams") or []}
-        m["score"] = [int((teams.get(0) or {}).get("Score") or 0), int((teams.get(1) or {}).get("Score") or 0)]
+        m["score"] = [int(teams[i]["Score"]) if i in teams and teams[i].get("Score") is not None
+                      else m["score"][i] for i in (0, 1)]
         m["time"] = game.get("TimeSeconds")
         m["overtime"] = bool(game.get("bOvertime"))
         m["arena"] = game.get("Arena") or m.get("arena")
-        m["offline"] = not guid or not humans  # pas de MatchGuid = partie hors ligne (bots, exhibition)
+        m["offline"] = m["offline"] and (not guid or not humans)
         if self.phase != "match":
             self.phase = "match"
         if roster_changed:
             self._on_roster_changed()
+        if game.get("bHasWinner") is True:
+            winner = next((t.get("TeamNum") for t in teams.values()
+                           if t.get("Name") and t["Name"] == game.get("Winner")), None)
+            if winner in (0, 1):
+                self._finish(winner)
+            else:
+                self._finish_from_score()
         self._touch()
 
     def _start_match(self, guid: str) -> dict:
@@ -240,16 +268,27 @@ class Engine:
             result = "W" if winner == m["my_team"] else "L"
         self._finalize(result)
 
-    def _on_destroyed(self) -> None:
+    def _finish_from_score(self) -> None:
+        m = self.match
+        if m and not m.get("ended"):
+            a, b = m["score"]
+            self._finish((0 if a > b else 1) if a != b else None)
+
+    def _on_destroyed(self, defer: bool = True) -> None:
         m = self.match
         if not m:
             if self.phase == "freeplay":
                 self.phase = "idle"
                 self._touch()
             return
+        if not m.get("ended") and defer:
+            # MatchDestroyed prouve une sortie, pas un forfait. Attendre la confirmation.
+            m.setdefault("left_at", time.time())
+            self.phase = "idle"
+            self._touch()
+            return
         if not m.get("ended"):
-            # Partie quittée avant la fin
-            self._finalize("A" if m["my_team"] is not None and not m["offline"] else None)
+            self._finalize(None)
         self.match = None if self.phase != "postgame" else self.match
         if self.phase == "match":
             self.phase = "idle"
@@ -260,6 +299,9 @@ class Engine:
         now = time.time()
         m["ended"] = True
         m["result"] = result
+        if m["guid"]:
+            self._finished_guids.append(m["guid"])
+            self._finished_guids = self._finished_guids[-100:]
         mine = m["my_team"]
         score_my = m["score"][mine] if mine in (0, 1) else None
         score_opp = m["score"][1 - mine] if mine in (0, 1) else None
@@ -339,6 +381,9 @@ class Engine:
         """Appelé ~1×/s par l'interface : expirations et relances différées."""
         with self.lock:
             now = time.time()
+            if self.match and not self.match.get("ended") and "left_at" in self.match \
+                    and now - self.match["left_at"] >= LEAVE_GRACE_SEC:
+                self._finalize(None)
             if self.phase == "postgame" and now >= self.postgame_until:
                 self.phase = "idle"
                 if self.match and self.match.get("ended"):

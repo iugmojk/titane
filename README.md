@@ -109,6 +109,9 @@ précédente est migrée automatiquement (choix conservés).
 - Le MMR exact n'est écrit dans le log **qu'à la recherche suivante** : sans serveur MMR, l'écran de fin
   affiche une estimation, corrigée automatiquement ensuite.
 - En groupe, le log donne le MMR du chef de groupe : il est ignoré dans ce cas.
+- Quitter le serveur ne prouve pas un forfait. L'app reconnaît aussi le vainqueur dans les mises à
+  jour et le podium, puis attend deux secondes les événements tardifs lors d'une sortie. Sans
+  résultat confirmé, elle n'ajoute ni défaite ni variation de MMR à cette partie.
 - Lance l'app directement avec `run.bat` pour utiliser ton profil Windows habituel.
 
 ## Développement

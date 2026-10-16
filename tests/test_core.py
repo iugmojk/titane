@@ -217,14 +217,18 @@ class TestEngine(unittest.TestCase):
         self.queue(70.0, party=2)
         self.assertEqual(self.e.view()["mmr"], 1100)
 
-    def test_freeplay_and_abandon(self):
+    def test_freeplay_without_confirmed_result_is_not_a_forfeit(self):
         self.queue(50)
         self.e.on_stats_event("UpdateState", upd("G1", ROSTER, (0, 2)))
-        # Retour direct en freeplay (partie quittée) -> abandon enregistré
+        # Une sortie sans événement de résultat ne prouve pas un forfait.
         self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.match["left_at"] -= 3
+        self.e.tick()
         v = self.e.view()
-        self.assertEqual(v["postgame"]["result"], "A")
-        self.assertEqual(v["streak"], {"type": "L", "count": 1})
+        self.assertIsNone(v["postgame"]["result"])
+        self.assertIsNone(v["postgame"]["delta"])
+        self.assertEqual(v["session"]["losses"], 0)
+        self.assertEqual(v["streak"], {"type": None, "count": 0})
         self.e.postgame_until = 0
         self.e.tick()
         self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
@@ -264,6 +268,57 @@ class TestEngine(unittest.TestCase):
         self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
         self.e.on_stats_event("MatchDestroyed", {})
         self.assertEqual(self.e.phase, "idle")
+
+    def test_winner_in_update_finishes_match_without_matchended(self):
+        self.queue(50)
+        d = upd("won", ROSTER, (5, 3))
+        d["Game"].update(bHasWinner=True, Winner="Blue")
+        d["Game"]["Teams"][0]["Name"] = "Blue"
+        d["Game"]["Teams"][1]["Name"] = "Orange"
+        self.e.on_stats_event("UpdateState", d)
+        self.e.on_stats_event("MatchDestroyed", {"MatchGuid": "won"})
+        self.assertEqual(self.e.last_finished["result"], "W")
+        self.assertEqual(self.e.view()["session"]["losses"], 0)
+
+    def test_late_matchended_after_leaving_is_kept(self):
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("late", ROSTER, (5, 3)))
+        self.e.on_stats_event("MatchDestroyed", {"MatchGuid": "late"})
+        self.assertIsNone(self.e.last_finished)
+        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("MatchEnded", {"MatchGuid": "late", "WinnerTeamNum": 0})
+        self.assertEqual(self.e.last_finished["result"], "W")
+        self.assertEqual(self.e.view()["session"]["wins"], 1)
+
+    def test_podium_and_duplicate_updates_do_not_create_another_match(self):
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("podium", ROSTER, (5, 3)))
+        self.e.on_stats_event("PodiumStart", {"MatchGuid": "podium"})
+        self.e.postgame_until = 0
+        self.e.tick()
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": "podium"})
+        self.e.on_stats_event("UpdateState", upd("podium", ROSTER, (5, 3)))
+        self.e.on_stats_event("MatchDestroyed", {"MatchGuid": "podium"})
+        self.assertIsNone(self.e.match)
+        self.assertEqual(self.e.last_finished["result"], "W")
+        self.assertEqual(len(self.store.recent_matches(ME_ID)), 1)
+
+    def test_stale_events_do_not_finish_the_new_match(self):
+        self.queue(50)
+        self.e.on_stats_event("UpdateState", upd("current", ROSTER))
+        self.e.on_stats_event("MatchEnded", {"MatchGuid": "old", "WinnerTeamNum": 1})
+        self.e.on_stats_event("MatchDestroyed", {"MatchGuid": "old"})
+        self.assertFalse(self.e.match["ended"])
+        self.assertNotIn("left_at", self.e.match)
+
+    def test_api_playlist_overrides_stale_queue(self):
+        self.queue(50, playlist=11)
+        self.queue(64.1, playlist=2)
+        d = upd("actual-ranked", ROSTER)
+        d["Game"]["PlaylistId"] = 11
+        self.e.on_stats_event("UpdateState", d)
+        self.assertEqual(self.e.match["playlist"], 11)
+        self.assertEqual(self.e.match["mmr_before"], 1100)
 
 
 if __name__ == "__main__":

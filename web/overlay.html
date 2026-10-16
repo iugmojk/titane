@@ -364,14 +364,14 @@ function renderPostgame(s) {
   const ra = p.rank_after, rb = p.rank_before;
   const changed = ra && rb && ra.tier !== rb.tier;
   const promo = changed ? (ra.tier > rb.tier ? `<div class="promo w pop">Promotion !</div>` : `<div class="promo l pop">Rétrogradation</div>`) : "";
-  const mmrBlock = p.mmr_before != null ? `
+  const mmrBlock = p.mmr_before != null && p.mmr_after != null ? `
     <div class="mmrline">
       <span class="from">${fmt(p.mmr_before)}</span><span class="arrow">➜</span>
       <span class="to" id="pg-mmr">${fmt(p.mmr_after)}</span>
       <span class="delta ${p.delta > 0 ? "up" : p.delta < 0 ? "down" : ""}">${p.exact ? "" : "≈ "}${sign(p.delta)}</span>
     </div>
     <div class="note">${p.exact ? "MMR confirmé" : "Estimation · confirmée à ta prochaine recherche de partie"}</div>` :
-    `<div class="note" style="margin-top:14px">${p.playlist.ranked ? "MMR inconnu pour ce mode (lance une recherche pour l'obtenir)" : esc(p.playlist.name)}</div>`;
+    `<div class="note" style="margin-top:14px">${p.result == null ? "Résultat non confirmé · aucune défaite ajoutée" : p.playlist.ranked ? "MMR inconnu pour ce mode (lance une recherche pour l'obtenir)" : esc(p.playlist.name)}</div>`;
   $("postgame").style.setProperty("--rc", V[1] === "w" ? "var(--win)" : V[1] === "l" ? "var(--loss)" : V[1] === "a" ? "var(--abandon)" : "var(--accent)");
   $("postgame").innerHTML = `
     <div class="verdict ${V[1]}">${V[0]}</div>
