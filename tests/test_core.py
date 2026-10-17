@@ -156,6 +156,14 @@ class TestEngine(unittest.TestCase):
         self.e.on_stats_event("UpdateState", upd(guid, ROSTER, score))
         self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": winner})
 
+    def test_layout_carries_the_common_style(self):
+        self.cfg["overlay_style"] = "neon"
+        self.cfg["overlays"] = {k: {"enabled": True, "anchor": "top-left", "x": 1, "y": 2, "scale": 1.0, "opacity": 0.8}
+                                for k in ("ingame", "postgame", "players", "session")}
+        layout = self.e.view()["layout"]
+        self.assertEqual({L["style"] for L in layout.values()}, {"neon"})
+        self.assertEqual(layout["players"]["opacity"], 0.8)
+
     def test_full_match_flow(self):
         self.queue(50.1456)  # 1103
         self.e.on_stats_event("UpdateState", upd("G1", ROSTER))

@@ -8,11 +8,11 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSlider,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QSpinBox, QStackedWidget, QVBoxLayout, QWidget, QTabWidget,
 )
 
@@ -22,46 +22,67 @@ from .config import ACTION_LABELS, ANCHOR_LABELS, ANCHORS, OVERLAY_LABELS, STYLE
 from .gamepad import binding_label
 
 # Démo affichée par le bouton « Aperçu » de chaque overlay
-PREVIEW_FOR = {"ingame": "En jeu", "postgame": "Fin de partie", "players": "Joueurs (Tab)", "session": "Freeplay"}
+PREVIEW_FOR = {"ingame": "En jeu", "postgame": "Fin de partie", "players": "Joueurs (Tab)", "session": "Freeplay",
+               "all": "Galerie"}
 
 QSS = """
-QWidget { background: #050507; color: #C9C9D1; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 13px; }
-QLabel#title { color: #F4F4F6; font-size: 20px; font-weight: 600; }
-QLabel#brand { color: #8B7CFF; font-size: 15px; font-weight: 700; letter-spacing: 1px; }
+QWidget { background: #0A0A0F; color: #C9C9D1; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 13px; }
+QLabel { background: transparent; }
+QFrame#sidebar { background: #111118; border-right: 1px solid rgba(255,255,255,0.06); }
+QFrame#sidebar QWidget { background: transparent; }
+QLabel#brand { color: #F4F4F6; font-size: 15px; font-weight: 700; }
+QLabel#brandSub { color: #8B7CFF; font-size: 11px; font-weight: 600; }
+QLabel#title { color: #F4F4F6; font-size: 22px; font-weight: 600; }
 QLabel#metric { color: #F4F4F6; font-size: 30px; font-weight: 700; }
 QLabel#metric[tone="up"] { color: #4ADE80; }
 QLabel#metric[tone="down"] { color: #F87171; }
-QLabel#warn { color: #FBBF24; background: transparent; }
+QLabel#kicker { color: #8E8E9A; font-size: 11px; font-weight: 600; }
+QLabel#warn { color: #FBBF24; }
 QLabel#value { color: #F4F4F6; font-weight: 600; min-width: 48px; }
+QLabel#h2 { color: #F4F4F6; font-size: 14px; font-weight: 600; }
+QLabel#hint { color: #8E8E9A; font-size: 12px; }
+QLabel#ok { color: #4ADE80; }
+QLabel#err { color: #F87171; }
+QLabel#pill { color: #8E8E9A; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+              border-radius: 10px; padding: 4px 10px; font-size: 12px; }
+QLabel#pill[tone="ok"] { color: #4ADE80; background: rgba(74,222,128,0.08); border-color: rgba(74,222,128,0.25); }
+QFrame#card { background: #121219; border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; }
+QFrame#sep { background: rgba(255,255,255,0.07); border: none; max-height: 1px; min-height: 1px; }
 QTabWidget::pane { border: none; }
-QTabBar::tab { background: #15151B; color: #A0A0AE; padding: 10px 14px; margin-right: 4px; border-radius: 6px; }
-QTabBar::tab:selected { background: #2A2542; color: #D6CEFF; }
-QLabel#h2 { color: #F4F4F6; font-size: 14px; font-weight: 600; background: transparent; }
-QLabel#hint { color: #8E8E9A; font-size: 12px; background: transparent; }
-QLabel#ok { color: #4ADE80; background: transparent; }
-QLabel#err { color: #F87171; background: transparent; }
-QLabel { background: transparent; }
-QFrame#card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; }
+QTabBar::tab { background: transparent; color: #8E8E9A; padding: 8px 14px; margin-right: 4px; border-radius: 8px;
+               border: 1px solid transparent; }
+QTabBar::tab:hover { color: #F4F4F6; background: rgba(255,255,255,0.05); }
+QTabBar::tab:selected { background: rgba(139,124,255,0.16); color: #E4DEFF; border-color: rgba(139,124,255,0.35); }
 QListWidget#nav { background: transparent; border: none; outline: none; }
-QListWidget#nav::item { color: #C9C9D1; padding: 9px 12px; border-radius: 8px; margin: 2px 0; }
-QListWidget#nav::item:hover { background: rgba(255,255,255,0.07); }
-QListWidget#nav::item:selected { background: rgba(255,255,255,0.14); color: #F4F4F6; }
-QPushButton { background: rgba(255,255,255,0.08); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.14);
-              border-radius: 8px; padding: 6px 12px; }
-QPushButton:hover { background: rgba(255,255,255,0.14); }
-QPushButton:pressed { background: rgba(255,255,255,0.2); }
-QPushButton:disabled { background: #111115; color: #62626F; border-color: #26262D; }
-QPushButton#primary { background: #F4F4F6; color: #0B0B0D; border: none; font-weight: 600; padding: 8px 18px; }
-QPushButton#primary:hover { background: #FFFFFF; }
-QPushButton#primary:disabled { background: #24242B; color: #767682; }
+QListWidget#nav::item { color: #A0A0AE; padding: 9px 10px; border-radius: 8px; margin: 1px 0;
+                        border-left: 3px solid transparent; }
+QListWidget#nav::item:hover { background: rgba(255,255,255,0.05); color: #F4F4F6; }
+QListWidget#nav::item:selected { background: rgba(139,124,255,0.14); color: #F4F4F6; border-left-color: #8B7CFF; }
+QPushButton { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.12);
+              border-radius: 8px; padding: 7px 14px; }
+QPushButton:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.2); }
+QPushButton:pressed { background: rgba(255,255,255,0.18); }
+QPushButton:disabled { background: transparent; color: #55555F; border-color: rgba(255,255,255,0.07); }
+QPushButton#primary { background: #8B7CFF; color: #0B0B12; border: none; font-weight: 600; padding: 8px 20px; }
+QPushButton#primary:hover { background: #A194FF; }
+QPushButton#primary:disabled { background: #1C1C24; color: #55555F; }
 QPushButton[capturing="true"] { background: rgba(139,124,255,0.25); border-color: #8B7CFF; }
-QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: rgba(255,255,255,0.06); color: #F4F4F6;
-              border: 1px solid rgba(255,255,255,0.14); border-radius: 7px; padding: 5px 8px; min-height: 18px; }
-QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: #F4F4F6; }
+QPushButton#styleTile { background: #15151D; border: 2px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 0; }
+QPushButton#styleTile:hover { border-color: rgba(255,255,255,0.18); }
+QPushButton#styleTile:checked { background: rgba(139,124,255,0.10); border-color: #8B7CFF; }
+QPushButton#styleTile QWidget { background: transparent; }
+QPushButton#styleTile QFrame#stage { border-radius: 8px; background: qradialgradient(cx:0.5, cy:0.6, radius:0.9, fx:0.5, fy:0.6,
+               stop:0 #2A5A3A, stop:0.55 #15331F, stop:1 #0B1410); }
+QLabel#tileName { color: #F4F4F6; font-weight: 600; }
+QPushButton#styleTile:checked QLabel#tileName { color: #E4DEFF; }
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox { background: #0D0D13; color: #F4F4F6;
+              border: 1px solid rgba(255,255,255,0.12); border-radius: 7px; padding: 5px 8px; min-height: 18px; }
+QLineEdit:hover, QSpinBox:hover, QComboBox:hover { border-color: rgba(255,255,255,0.22); }
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus { border-color: #8B7CFF; }
 QWidget#plain { background: transparent; }
-QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled, QCheckBox:disabled, QLabel:disabled { color: #5C5C68; }
+QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled, QCheckBox:disabled, QLabel:disabled { color: #55555F; }
 QSlider { background: transparent; min-height: 22px; }
-QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.12); border-radius: 2px; }
+QSlider::groove:horizontal { height: 4px; background: rgba(255,255,255,0.10); border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #8B7CFF; border-radius: 2px; }
 QSlider::sub-page:horizontal:disabled { background: #3A3A44; }
 QSlider::handle:horizontal { background: #F4F4F6; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
@@ -69,16 +90,23 @@ QPushButton#anchor { padding: 0; min-width: 30px; max-width: 30px; min-height: 2
                      border-radius: 4px; background: rgba(255,255,255,0.05); }
 QPushButton#anchor:checked { background: #8B7CFF; border-color: #8B7CFF; }
 QPushButton#anchor:checked:disabled { background: #3A3A44; border-color: #3A3A44; }
-QComboBox QAbstractItemView { background: #18181C; color: #F4F4F6; selection-background-color: rgba(255,255,255,0.15); }
+QComboBox::drop-down { border: none; width: 24px; }
+QComboBox::down-arrow { image: url(__CHEVRON__); width: 12px; height: 12px; }
+QComboBox QAbstractItemView { background: #16161E; color: #F4F4F6; border: 1px solid rgba(255,255,255,0.1);
+                              selection-background-color: rgba(139,124,255,0.25); outline: none; }
 QCheckBox { background: transparent; spacing: 8px; color: #F4F4F6; }
 QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.3);
                        background: rgba(255,255,255,0.05); }
-QCheckBox::indicator:checked { background: #F4F4F6; border-color: #F4F4F6; image: url(__CHECK__); }
+QCheckBox::indicator:hover { border-color: #8B7CFF; }
+QCheckBox::indicator:checked { background: #8B7CFF; border-color: #8B7CFF; image: url(__CHECK__); }
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { width: 0; border: none; }
+QToolTip { background: #1C1C24; color: #F4F4F6; border: 1px solid rgba(255,255,255,0.12); padding: 4px 6px; }
 QScrollArea { border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
-QScrollBar::handle:vertical { background: rgba(255,255,255,0.15); border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical { background: rgba(255,255,255,0.12); border-radius: 4px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: rgba(255,255,255,0.22); }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 """
 
 
@@ -169,6 +197,138 @@ class AnchorPicker(QWidget):
 
     def currentData(self) -> str:
         return ANCHORS[self.currentIndex()]
+
+
+# Miniature de chaque style dans le sélecteur : (habillage, couleur du texte secondaire, sur deux lignes)
+_SW_DARK = "background: rgba(12,16,28,0.88); border: 1px solid rgba(255,255,255,0.12); color: #EEF2FF;"
+_SW_NEON = "background: rgba(4,6,16,0.88); border: 1px solid #B06BFF; color: #FFFFFF;"
+_SW_LIGHT = "background: #F7F9FD; border: 1px solid #FFFFFF; color: #121624;"
+STYLE_SWATCH = {
+    "compact": (_SW_DARK + "border-radius: 6px;", "#94A0BF", False),
+    "minimal": ("background: transparent; border: none; color: #FFFFFF;", "#DFE5F5", False),
+    "card": (_SW_DARK + "border-radius: 9px;", "#94A0BF", True),
+    "esport": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #080C1E, stop:1 #182454); border: none; "
+               "border-left: 4px solid #B06BFF; border-radius: 0; color: #EEF2FF; font-style: italic;", "#AEB8D6", False),
+    "neon": (_SW_NEON + "border-radius: 6px;", "#C9B6FF", False),
+    "light": (_SW_LIGHT + "border-radius: 6px;", "#4B5468", False),
+    "outline": ("background: rgba(0,0,0,0.16); border: 1px solid rgba(255,255,255,0.7); border-radius: 6px; "
+                "color: #FFFFFF;", "#DFE5F5", False),
+    "arcade": ("background: #0B0B1A; border: 2px solid #B06BFF; border-radius: 0; color: #FFE066; "
+               "font-family: Consolas;", "#C9C9D1", False),
+    "icon": (_SW_DARK + "border-radius: 6px;", "", False),
+    "card-neon": (_SW_NEON + "border-radius: 9px;", "#C9B6FF", True),
+    "card-light": (_SW_LIGHT + "border-radius: 9px;", "#4B5468", True),
+}
+
+
+def style_parts(st: str) -> tuple[str, str]:
+    """« Compact (une ligne, fond discret) » -> (« Compact », « Une ligne, fond discret »)."""
+    name, _, desc = STYLE_LABELS[st].partition(" (")
+    desc = desc.rstrip(")")
+    return name, desc[:1].upper() + desc[1:]
+
+
+class StyleTile(QPushButton):
+    """Tuile cliquable : miniature du style posée sur un terrain, nom et description."""
+
+    def __init__(self, st: str):
+        super().__init__()
+        self.setObjectName("styleTile")
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)  # même hauteur sur une rangée
+        name, desc = style_parts(st)
+        self.setToolTip(f"{name} · {desc}")
+        qss, sub, two_lines = STYLE_SWATCH[st]
+        gem = '<span style="color:#B06BFF">◆</span>'
+        rank = f'<span style="color:{sub}; font-size:10px; font-weight:600">Champ I · II</span>'
+        if st == "icon":
+            text = f"{gem}&nbsp; 1 197"
+        elif two_lines:
+            text = f"{gem}&nbsp; 1 197<br>{rank}"
+        else:
+            text = f"{gem}&nbsp; 1 197&nbsp;&nbsp;{rank}"
+        swatch = QLabel(text)
+        swatch.setTextFormat(Qt.RichText)
+        swatch.setStyleSheet(f"QLabel {{ {qss} padding: 5px 9px; font-family: Bahnschrift, 'Segoe UI'; "
+                             "font-size: 14px; font-weight: 700; }")
+        stage = QFrame()
+        stage.setObjectName("stage")
+        stage.setFixedHeight(68)
+        sl = QHBoxLayout(stage)
+        sl.addWidget(swatch, 0, Qt.AlignCenter)
+        title = QLabel(name)
+        title.setObjectName("tileName")
+        sub_lb = label(desc, "hint")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 10)
+        lay.setSpacing(4)
+        lay.addWidget(stage)
+        lay.addSpacing(4)
+        lay.addWidget(title)
+        lay.addWidget(sub_lb)
+        lay.addStretch(1)
+        for child in (swatch, stage, title, sub_lb):
+            child.setAttribute(Qt.WA_TransparentForMouseEvents)  # le clic revient à la tuile
+
+    def sizeHint(self):
+        return self.layout().sizeHint()
+
+    def minimumSizeHint(self):
+        return self.layout().minimumSize()
+
+
+class StylePicker(QWidget):
+    """Grille de tuiles : un seul style, appliqué à tous les overlays. Même interface que AnchorPicker."""
+
+    currentIndexChanged = Signal(int)
+
+    def __init__(self, columns: int = 4):
+        super().__init__()
+        self.setObjectName("plain")
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(10)
+        for i, st in enumerate(STYLES):
+            tile = StyleTile(st)
+            self.group.addButton(tile, i)
+            grid.addWidget(tile, i // columns, i % columns)
+        for c in range(columns):
+            grid.setColumnStretch(c, 1)
+        self.group.button(0).setChecked(True)
+        self.group.idToggled.connect(lambda i, on: on and self.currentIndexChanged.emit(i))
+
+    def currentIndex(self) -> int:
+        return self.group.checkedId()
+
+    def setCurrentIndex(self, i: int) -> None:
+        self.group.button(i).setChecked(True)
+
+    def currentData(self) -> str:
+        return STYLES[self.currentIndex()]
+
+
+# Icônes de la navigation (police d'icônes de Windows : Segoe Fluent Icons, ou MDL2 sous Windows 10)
+NAV_GLYPHS = ("", "", "", "", "")
+
+
+def glyph_icon(glyph: str) -> QIcon:
+    icon = QIcon()
+    for mode, color in ((QIcon.Normal, "#8E8E9A"), (QIcon.Selected, "#B4A9FF")):
+        pm = QPixmap(40, 40)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        font = QFont()
+        font.setFamilies(["Segoe Fluent Icons", "Segoe MDL2 Assets"])
+        font.setPixelSize(26)
+        p.setFont(font)
+        p.setPen(QColor(color))
+        p.drawText(pm.rect(), Qt.AlignCenter, glyph)
+        p.end()
+        icon.addPixmap(pm, mode)
+    return icon
 
 
 # --------------------------------------------------------------------------------- capture --
@@ -296,32 +456,51 @@ class SettingsWindow(QWidget):
         self.setWindowTitle(f"{APP_NAME} — Titane")
         if icon is not None:
             self.setWindowIcon(icon)
-        check = (Path(__file__).resolve().parent / "assets" / "check.svg").as_posix()
-        self.setStyleSheet(QSS.replace("__CHECK__", check))
+        assets = Path(__file__).resolve().parent / "assets"
+        self.setStyleSheet(QSS.replace("__CHECK__", (assets / "check.svg").as_posix())
+                           .replace("__CHEVRON__", (assets / "chevron.svg").as_posix()))
         self.resize(980, 720)
         self.setMinimumSize(820, 600)
 
         nav = self.nav = QListWidget()
         nav.setObjectName("nav")
-        nav.setFixedWidth(200)
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        nav.setIconSize(QSize(20, 20))
         self.page_specs = (("Session", "Tes statistiques, à ton rythme"),
-                           ("Affichage", "Un overlay discret, à ta place"),
+                           ("Affichage", "Un style pour tous les overlays, chacun à sa place"),
                            ("Raccourcis", "Clavier et manette"),
                            ("Rangs des joueurs", "Les rangs de tes adversaires"),
                            ("Avancé", "Écran et connexion au jeu"))
-        for name, _description in self.page_specs:
-            nav.addItem(QListWidgetItem(name))
+        for (name, _description), glyph in zip(self.page_specs, NAV_GLYPHS):
+            nav.addItem(QListWidgetItem(glyph_icon(glyph), name))
         self.pages = QStackedWidget()
         self._build_pages()
 
-        self.game_status = label("", "hint")
-        side = QVBoxLayout()
-        side.addWidget(label(f"{APP_NAME} — Titane", "brand"))
-        side.addSpacing(10)
+        self.game_status = QLabel("")
+        self.game_status.setObjectName("pill")
+        logo = QLabel()
+        logo_path = Path(__file__).resolve().parent / "assets" / "rloverlay.png"
+        if logo_path.exists():
+            logo.setPixmap(QIcon(str(logo_path)).pixmap(QSize(34, 34)))
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(label(APP_NAME, "brand"))
+        names.addWidget(label("TITANE", "brandSub"))
+        brand = QHBoxLayout()
+        brand.setSpacing(10)
+        brand.addWidget(logo)
+        brand.addLayout(names, 1)
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(224)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(14, 20, 14, 16)
+        side.addLayout(brand)
+        side.addSpacing(18)
         side.addWidget(nav, 1)  # toute la hauteur : la liste ne défile jamais
-        side.addWidget(self.game_status)
+        side.addWidget(self.game_status, 0, Qt.AlignLeft)
+        side.addSpacing(6)
         side.addWidget(label(f"Version {__version__}", "hint"))
 
         self.status = label("", "hint")
@@ -342,18 +521,26 @@ class SettingsWindow(QWidget):
         foot.addWidget(btn_cancel)
         foot.addWidget(btn_save)
 
+        sep = QFrame()
+        sep.setObjectName("sep")
         main = QVBoxLayout()
+        main.setContentsMargins(24, 20, 20, 16)
+        main.setSpacing(4)
         self.page_title = label("", "title")
         self.page_description = label("", "hint")
         main.addWidget(self.page_title)
         main.addWidget(self.page_description)
+        main.addSpacing(10)
         main.addWidget(self.pages, 1)
+        main.addSpacing(6)
+        main.addWidget(sep)
+        main.addSpacing(8)
         main.addLayout(foot)
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(20, 20, 20, 16)
-        root.setSpacing(20)
-        root.addLayout(side)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(sidebar)
         root.addLayout(main, 1)
 
         nav.currentRowChanged.connect(self._navigate)
@@ -391,7 +578,7 @@ class SettingsWindow(QWidget):
                 widget.findChild(QLineEdit).setTextMargins(6, 0, 0, 0)  # la feuille de style n'y suffit pas
             if isinstance(widget, QCheckBox):
                 widget.toggled.connect(self._mark_dirty)
-            elif isinstance(widget, (QComboBox, AnchorPicker)):
+            elif isinstance(widget, (QComboBox, AnchorPicker, StylePicker)):
                 widget.currentIndexChanged.connect(self._mark_dirty)
             elif isinstance(widget, (QSpinBox, QDoubleSpinBox, QSlider)):
                 widget.valueChanged.connect(self._mark_dirty)
@@ -453,7 +640,7 @@ class SettingsWindow(QWidget):
                            ("streak", "Série en cours")):
             value = label("—", "metric")
             self.session_metrics[key] = value
-            metrics.addWidget(card(label(title, "hint"), value), 1)
+            metrics.addWidget(card(label(title.upper(), "kicker"), value), 1)
         metric_row = QWidget()
         metric_row.setLayout(metrics)
         self.session_info = label("", "hint")
@@ -480,7 +667,7 @@ class SettingsWindow(QWidget):
     def _refresh_session(self) -> None:
         if not self.session:
             self.session_info.setText("Les statistiques apparaîtront avec l'application en cours d'exécution.")
-            self.game_status.setText("")
+            self.game_status.hide()
             return
         state = self.session()
         for key in ("wins", "losses"):
@@ -497,7 +684,10 @@ class SettingsWindow(QWidget):
         self.session_info.setText(f"Mode suivi : {state.get('playlist') or 'inconnu'}")
         connected = bool(state.get("connected"))
         self.game_status.setText("● Jeu connecté" if connected else "○ En attente du jeu")
-        set_tone(self.game_status, "ok" if connected else "hint")
+        if self.game_status.property("tone") != ("ok" if connected else ""):
+            self.game_status.setProperty("tone", "ok" if connected else "")
+            self.game_status.style().unpolish(self.game_status)
+            self.game_status.style().polish(self.game_status)
 
     def _metric(self, key: str, text: str, tone: str) -> None:
         w = self.session_metrics[key]
@@ -516,12 +706,25 @@ class SettingsWindow(QWidget):
 
     def _page_overlays(self) -> QWidget:
         self.ov_widgets: dict[str, dict] = {}
+        style = self.ov_style = StylePicker()
+        current = self.cfg.get("overlay_style")
+        style.setCurrentIndex(STYLES.index(current) if current in STYLES else 0)
+        style.currentIndexChanged.connect(lambda *_a: self._preview("all"))
+        show_all = QPushButton("Aperçu sur l'écran")
+        show_all.setToolTip("Montre tous les overlays quelques secondes avec de fausses données, dans ce style")
+        show_all.clicked.connect(lambda: self._preview("all"))
+        style_head = QHBoxLayout()
+        style_head.addWidget(label("Style des overlays", "h2"), 1)
+        style_head.addWidget(show_all)
+        style_card = card(style_head,
+                          label("Un seul style, appliqué à tous les overlays. Clique sur une tuile : l'aperçu "
+                                "s'affiche par-dessus ton écran, même sans le jeu.", "hint"),
+                          style)
+
         tabs = self.ov_tabs = QTabWidget()
+        tabs.setDocumentMode(True)
         for i, (key, title) in enumerate(OVERLAY_LABELS.items()):
             en = QCheckBox("Afficher cet overlay")
-            style = QComboBox()
-            for st in STYLES:
-                style.addItem(STYLE_LABELS[st], st)
             anchor = AnchorPicker()
             anchor_name = label("", "value")
             anchor.currentIndexChanged.connect(lambda idx, lb=anchor_name: lb.setText(ANCHOR_LABELS[ANCHORS[idx]]))
@@ -538,12 +741,11 @@ class SettingsWindow(QWidget):
             opacity.setRange(15, 100)
             opacity.setSingleStep(5)
             opacity.setPageStep(10)
-            w = {"enabled": en, "anchor": anchor, "x": x, "y": y, "scale": scale, "style": style,
-                 "opacity": opacity}
+            w = {"enabled": en, "anchor": anchor, "x": x, "y": y, "scale": scale, "opacity": opacity}
             self.ov_widgets[key] = w
             self._set_overlay_form(key, self.cfg["overlays"][key])
             anchor_name.setText(ANCHOR_LABELS[anchor.currentData()])
-            for wd in (anchor, x, y, scale, style, opacity):
+            for wd in (anchor, x, y, scale, opacity):
                 sig = wd.currentIndexChanged if isinstance(wd, (QComboBox, AnchorPicker)) else wd.valueChanged
                 sig.connect(lambda *_a, k=key: self._live_preview(k))
 
@@ -579,14 +781,12 @@ class SettingsWindow(QWidget):
             grid.setHorizontalSpacing(14)
             grid.setVerticalSpacing(14)
             grid.setColumnMinimumWidth(0, 70)
-            grid.addWidget(label("Style", "hint"), 0, 0)
-            grid.addWidget(style, 0, 1)
-            grid.addWidget(label("Position", "hint"), 1, 0, Qt.AlignTop)
-            grid.addLayout(position, 1, 1)
-            grid.addWidget(label("Taille", "hint"), 2, 0)
-            grid.addLayout(slider_row(scale, "%"), 2, 1)
-            grid.addWidget(label("Opacité", "hint"), 3, 0)
-            grid.addLayout(slider_row(opacity, "%"), 3, 1)
+            grid.addWidget(label("Position", "hint"), 0, 0, Qt.AlignTop)
+            grid.addLayout(position, 0, 1)
+            grid.addWidget(label("Taille", "hint"), 1, 0)
+            grid.addLayout(slider_row(scale, "%"), 1, 1)
+            grid.addWidget(label("Opacité", "hint"), 2, 0)
+            grid.addLayout(slider_row(opacity, "%"), 2, 1)
             body.setEnabled(en.isChecked())
 
             def toggled(on, b=body, idx=i, t=title):
@@ -605,15 +805,13 @@ class SettingsWindow(QWidget):
         row = QHBoxLayout()
         row.addWidget(label("Durée de l'écran de fin de partie", "h2"), 1)
         row.addWidget(self.postgame_secs)
-        intro = label("« Compact » et « Minimal » tiennent sur une ligne pour ne pas gêner le jeu. Clique sur une case "
-                      "de la grille pour placer l'overlay ; « Aperçu » le montre par-dessus ton écran, même sans le jeu.",
-                      "hint")
-        return scroll_page(intro, tabs, card(row))
+        place = label("Placement de chaque overlay : clique sur une case de la grille pour choisir le coin ou le "
+                      "bord de l'écran ; « Aperçu » le montre à sa place.", "hint")
+        return scroll_page(style_card, label("Overlays", "h2"), place, tabs, card(row))
 
     def _set_overlay_form(self, key: str, c: dict) -> None:
         w = self.ov_widgets[key]
         w["enabled"].setChecked(bool(c.get("enabled", True)))
-        w["style"].setCurrentIndex(STYLES.index(c.get("style")) if c.get("style") in STYLES else 0)
         w["anchor"].setCurrentIndex(ANCHORS.index(c["anchor"]) if c.get("anchor") in ANCHORS else 0)
         w["x"].setValue(int(c.get("x", 0)))
         w["y"].setValue(int(c.get("y", 0)))
@@ -794,8 +992,9 @@ class SettingsWindow(QWidget):
             set_tone(self.pad_status, "hint")
 
     def _layout_from_form(self) -> dict:
+        style = self.ov_style.currentData()
         return {k: {"anchor": w["anchor"].currentData(), "x": w["x"].value(), "y": w["y"].value(),
-                    "scale": w["scale"].value() / 100.0, "style": w["style"].currentData(),
+                    "scale": w["scale"].value() / 100.0, "style": style,
                     "opacity": w["opacity"].value() / 100.0} for k, w in self.ov_widgets.items()}
 
     def _preview(self, key: str) -> None:
@@ -803,8 +1002,8 @@ class SettingsWindow(QWidget):
         self.on_preview(PREVIEW_FOR[key], self._layout_from_form())
 
     def _live_preview(self, key: str) -> None:
-        if getattr(self, "_previewing", None) == key:
-            self.on_preview(PREVIEW_FOR[key], self._layout_from_form())
+        if getattr(self, "_previewing", None) in (key, "all"):
+            self.on_preview(PREVIEW_FOR[self._previewing], self._layout_from_form())
 
     def _browse_log(self) -> None:
         start = self.g_log.text() or str(config_mod.default_launch_log() or "")
@@ -898,7 +1097,8 @@ class SettingsWindow(QWidget):
         for k, w in self.ov_widgets.items():
             cfg["overlays"][k].update(enabled=w["enabled"].isChecked(), anchor=w["anchor"].currentData(),
                                       x=w["x"].value(), y=w["y"].value(), scale=w["scale"].value() / 100.0,
-                                      style=w["style"].currentData(), opacity=w["opacity"].value() / 100.0)
+                                      opacity=w["opacity"].value() / 100.0)
+        cfg["overlay_style"] = self.ov_style.currentData()
         cfg["postgame_seconds"] = self.postgame_secs.value()
         for a, w in self.bind_widgets.items():
             cfg["bindings"][a] = {"key": w["key"].vk, "key_label": w["key"].key_label, "pad": w["pad"].pad,

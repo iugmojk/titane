@@ -38,7 +38,7 @@ class TestConfigMigration(unittest.TestCase):
         # La v3 avait réservé le pavé tactile au freeplay ; la v4 le rend à « Afficher les joueurs »
         cfg = config_mod.migrate({"config_version": 3, "bindings": {
             "players": {"pad": None, "key": 9, "mode": "hold"}, "hide_all": {"pad": None, "key": 0x77}}})
-        self.assertEqual(cfg["config_version"], 4)
+        self.assertEqual(cfg["config_version"], config_mod.CONFIG_VERSION)
         self.assertEqual(cfg["bindings"]["players"]["pad"], {"button": 14})
         self.assertIsNone(cfg["bindings"]["hide_all"]["pad"])
         # Un autre bouton déjà choisi est conservé
@@ -49,9 +49,26 @@ class TestConfigMigration(unittest.TestCase):
             "players": {"pad": None}, "session": {"pad": {"button": 14}}}})
         self.assertIsNone(cfg["bindings"]["players"]["pad"])
 
+    def test_v4_merges_overlay_styles_into_one(self):
+        # v5 : le style le plus utilisé devient le style commun ; à égalité, celui de « En partie »
+        cfg = config_mod.migrate({"config_version": 4, "overlays": {
+            "ingame": {"style": "neon", "x": 10}, "postgame": {"style": "card"},
+            "players": {"style": "card"}, "session": {"style": "neon"}}})
+        self.assertEqual(cfg["config_version"], 5)
+        self.assertEqual(cfg["overlay_style"], "neon")
+        self.assertNotIn("style", cfg["overlays"]["players"])
+        self.assertEqual(cfg["overlays"]["ingame"]["x"], 10)
+        cfg = config_mod.migrate({"config_version": 4, "overlays": {
+            "ingame": {"style": "minimal"}, "postgame": {"style": "esport"}, "players": {"style": "esport"}}})
+        self.assertEqual(cfg["overlay_style"], "esport")
+        # Style inconnu ou absent : le défaut s'applique
+        cfg = config_mod._merge(config_mod.DEFAULTS, config_mod.migrate(
+            {"config_version": 4, "overlays": {"ingame": {"style": "disparu"}}}))
+        self.assertEqual(cfg["overlay_style"], "compact")
+
     def test_v1_to_v4_keeps_choices(self):
         cfg = config_mod._merge(config_mod.DEFAULTS, config_mod.migrate(V1))
-        self.assertEqual(cfg["config_version"], 4)
+        self.assertEqual(cfg["config_version"], config_mod.CONFIG_VERSION)
         self.assertFalse(cfg["count_casual"])
         self.assertEqual(cfg["postgame_seconds"], 30)
         self.assertFalse(cfg["overlays"]["postgame"]["enabled"])
@@ -383,7 +400,7 @@ class TestSettingsWindow(unittest.TestCase):
         ov = w.ov_widgets["players"]
         ov["anchor"].setCurrentIndex(0)
         ov["scale"].setValue(150)
-        ov["style"].setCurrentIndex(2)
+        w.ov_style.setCurrentIndex(2)
         ov["enabled"].setChecked(False)
         self.assertIn("masqué", w.ov_tabs.tabText(2))
         self.assertFalse(ov["scale"].isEnabled())
@@ -391,6 +408,9 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(w.ov_tabs.tabText(2), "Joueurs de la partie")
         w._set_overlay_form("players", config_mod.DEFAULTS["overlays"]["players"])
         self.assertEqual(w.collect()["overlays"]["players"], config_mod.DEFAULTS["overlays"]["players"])
+        self.assertTrue(w.btn_save.isEnabled())  # le style commun reste modifié
+        w.revert()
+        self.assertEqual(w.ov_style.currentData(), "compact")
 
     def test_remote_fields_follow_checkbox_and_scale_is_a_percentage(self):
         _cfg, w = self._window()
@@ -419,7 +439,7 @@ class TestSettingsWindow(unittest.TestCase):
         w.rm_key.setText("  ma-cle  ")
         w._preview("players")
         ov["x"].setValue(40)  # l'aperçu suit le réglage en direct
-        ov["style"].setCurrentIndex(1)  # minimal
+        w.ov_style.setCurrentIndex(1)  # minimal, pour tous les overlays
         ov["opacity"].setValue(60)
         w._save()
 
@@ -433,12 +453,15 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(out["remote_mmr"]["api_key"], "ma-cle")
         self.assertEqual(previews[0][0], "Joueurs (Tab)")
         self.assertEqual(previews[-1][1]["players"]["x"], 40)
-        self.assertEqual(out["overlays"]["players"]["style"], "minimal")
+        self.assertEqual(out["overlay_style"], "minimal")
+        self.assertNotIn("style", out["overlays"]["players"])
         self.assertEqual(out["overlays"]["players"]["opacity"], 0.6)
-        self.assertEqual(previews[-1][1]["players"]["style"], "minimal")
+        # Changer de style montre tous les overlays dans ce style ; l'aperçu suit ensuite chaque réglage
+        self.assertEqual(previews[-1][0], "Galerie")
+        self.assertTrue(all(L["style"] == "minimal" for L in previews[-1][1].values()))
         self.assertEqual(previews[-1][1]["players"]["opacity"], 0.6)
         # Par défaut : barres compactes, en partie en bas à gauche (zone libre du HUD du jeu)
-        self.assertEqual(out["overlays"]["ingame"]["style"], "compact")
+        self.assertEqual(config_mod.DEFAULTS["overlay_style"], "compact")
         self.assertEqual(out["overlays"]["ingame"]["anchor"], "bottom-left")
 
     def test_pad_status_shows_live_buttons(self):

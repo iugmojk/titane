@@ -8,6 +8,7 @@
   :root {
     --glass: rgba(12, 16, 28, 0.78);
     --glass-strong: rgba(10, 13, 24, 0.9);
+    --glass-bg: linear-gradient(180deg, rgba(22, 27, 44, 0.84), var(--glass) 60%);
     --line: rgba(255, 255, 255, 0.09);
     --text: #eef2ff;
     --muted: #94a0bf;
@@ -33,8 +34,10 @@
   body.demo::before { content: ""; position: fixed; inset: 0; pointer-events: none;
     background: repeating-linear-gradient(90deg, transparent 0 119px, rgba(255,255,255,.04) 119px 120px); }
 
-  .panel { position: fixed; background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius);
-           backdrop-filter: blur(10px); box-shadow: 0 10px 40px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05);
+  .panel { position: fixed; border: 1px solid var(--line); border-radius: var(--radius);
+           background: var(--glass-bg);
+           backdrop-filter: blur(12px) saturate(1.2);
+           box-shadow: 0 12px 36px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.07);
            opacity: 0; transform: translate(var(--tx, 0), var(--ty, 0)) translateY(-8px) scale(.98);
            transition: opacity .28s ease, transform .28s ease; pointer-events: none; transform-origin: top center; }
   .panel.show { opacity: 1; transform: translate(var(--tx, 0), var(--ty, 0)); }
@@ -74,7 +77,8 @@
 
   /* --- fin de partie (centre) ---------------------------------------------------------------- */
   #postgame { width: 480px; padding: 22px 26px 18px; text-align: center;
-              background: var(--glass-strong); overflow: hidden; }
+              background: linear-gradient(180deg, color-mix(in srgb, var(--rc, var(--accent)) 14%, var(--glass-strong)), var(--glass-strong) 45%);
+              overflow: hidden; }
   #postgame::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--rc, var(--accent)); }
   #postgame .verdict { font-family: var(--num); font-size: 44px; font-weight: 700; letter-spacing: .06em; line-height: 1; }
   #postgame .score { font-family: var(--num); font-size: 22px; color: var(--muted); margin-top: 6px; }
@@ -148,11 +152,16 @@
   .st-minimal, .st-minimal * { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.75); }
   .st-minimal .badge { filter: drop-shadow(0 1px 3px rgba(0,0,0,.9)); }
   #postgame.base-compact::before { display: none; }
-  #postgame.st-compact { border-left: 3px solid var(--rc, var(--accent)); }
+  #postgame.base-compact { background: var(--glass-bg); }
+  /* Liseré à la couleur du rang (du verdict en fin de partie) : même repère sur toutes les barres */
+  :is(#ingame, #postgame, #session).st-compact { padding-left: 15px; }
+  :is(#ingame, #postgame, #session).st-compact::before { content: ""; display: block; position: absolute; left: 0; top: 7px;
+    bottom: 7px; width: 3px; height: auto; border-radius: 0 3px 3px 0; background: var(--rc, var(--accent));
+    box-shadow: 0 0 10px color-mix(in srgb, var(--rc, var(--accent)) 60%, transparent); }
   .cx { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
   .cx .sep { width: 1px; align-self: stretch; margin: 3px 0; background: rgba(255,255,255,.16); }
   .st-minimal .cx .sep { background: rgba(255,255,255,.4); }
-  .cx-mmr { font-family: var(--num); font-size: 21px; font-weight: 700; line-height: 1.05; }
+  .cx-mmr { font-family: var(--num); font-size: 21px; font-weight: 700; line-height: 1.05; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
   .cx-sub { font-size: 12.5px; color: var(--muted); }
   .cx-sub b { color: var(--text); font-weight: 650; }
   .st-minimal .cx-sub { color: #dfe5f5; }
@@ -475,7 +484,7 @@ function renderSession(s) {
 }
 
 
-/* --- styles compact / minimal -------------------------------------------------------------- */
+/* --- styles : un seul pour tous les overlays (config « overlay_style », recopié dans chaque entrée de layout) --- */
 const ALL_STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
                     "card-neon", "card-light"];
 const STYLE_BASE = { card: "card", "card-neon": "card", "card-light": "card" };

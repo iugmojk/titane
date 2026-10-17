@@ -563,7 +563,9 @@ class Engine:
                 "hotkeys": {"players": self._binding_label("players"),
                             "session": self._binding_label("session"),
                             "toggle": self._binding_label("hide_all")},
-                "layout": {k: {kk: v.get(kk) for kk in ("anchor", "x", "y", "scale", "style", "opacity")}
+                # Le style est commun à tous les overlays ; l'overlay le lit dans chaque entrée
+                "layout": {k: {**{kk: v.get(kk) for kk in ("anchor", "x", "y", "scale", "opacity")},
+                               "style": self.cfg.get("overlay_style", "compact")}
                            for k, v in self.cfg.get("overlays", {}).items() if isinstance(v, dict)},
             }
 

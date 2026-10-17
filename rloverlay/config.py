@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from . import APP_NAME
 
-CONFIG_VERSION = 4
+CONFIG_VERSION = 5
 
 # Serveur MMR de l'ami qui a autorisé son utilisation (une clé API personnelle est requise)
 DEFAULT_REMOTE_URL = ""
@@ -59,18 +59,16 @@ DEFAULTS: dict = {
     "launch_log_path": "",
     # Compter aussi les parties casual dans les victoires / défaites / séries
     "count_casual": True,
-    # Overlays : activé, position (ancre + décalage en px), taille, style, opacité.
+    # Un seul style pour tous les overlays (voir STYLES)
+    "overlay_style": "compact",
+    # Overlays : activé, position (ancre + décalage en px), taille, opacité.
     # Par défaut : barres compactes rangées là où le HUD de Rocket League laisse de la place
     # (score en haut au centre, boost en bas à droite, chat en haut à gauche).
     "overlays": {
-        "ingame": {"enabled": True, "anchor": "bottom-left", "x": 24, "y": 24, "scale": 1.0,
-                   "style": "compact", "opacity": 1.0},
-        "postgame": {"enabled": True, "anchor": "top-center", "x": 0, "y": 130, "scale": 1.0,
-                     "style": "compact", "opacity": 1.0},
-        "players": {"enabled": True, "anchor": "middle-right", "x": 24, "y": 0, "scale": 1.0,
-                    "style": "compact", "opacity": 1.0},
-        "session": {"enabled": True, "anchor": "middle-left", "x": 24, "y": 0, "scale": 1.0,
-                    "style": "compact", "opacity": 1.0},
+        "ingame": {"enabled": True, "anchor": "bottom-left", "x": 24, "y": 24, "scale": 1.0, "opacity": 1.0},
+        "postgame": {"enabled": True, "anchor": "top-center", "x": 0, "y": 130, "scale": 1.0, "opacity": 1.0},
+        "players": {"enabled": True, "anchor": "middle-right", "x": 24, "y": 0, "scale": 1.0, "opacity": 1.0},
+        "session": {"enabled": True, "anchor": "middle-left", "x": 24, "y": 0, "scale": 1.0, "opacity": 1.0},
     },
     "postgame_seconds": 25,
     # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
@@ -158,6 +156,15 @@ def migrate(user: dict) -> dict:
         if isinstance(players, dict) and not players.get("pad") and not used:
             players["pad"] = {"button": 14}
         user["config_version"] = 4
+    if user.get("config_version", 1) < 5:
+        # v5 : un style commun remplace le style de chaque overlay. On garde le plus utilisé
+        # (à égalité, celui du premier overlay, « En partie »).
+        ov = user.get("overlays")
+        styles = [v.pop("style") for v in ov.values() if isinstance(v, dict) and "style" in v]             if isinstance(ov, dict) else []
+        styles = [st for st in styles if st in STYLES]
+        if styles and "overlay_style" not in user:
+            user["overlay_style"] = max(styles, key=styles.count)
+        user["config_version"] = 5
     return user
 
 

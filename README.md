@@ -31,7 +31,7 @@ quand l'overlay tourne en arrière-plan. Relancer le script après un déplaceme
 | Page | Contenu |
 |---|---|
 | Session | victoires, défaites, progression MMR et série en cours en direct ; bouton **Réinitialiser les stats de session** ; choix d'inclure les parties casual |
-| Affichage | un onglet par overlay : affiché ou non, **style**, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
+| Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
 | Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
@@ -45,6 +45,9 @@ Les autres changements sont signalés comme non enregistrés et s'appliquent ave
 attente propose de les enregistrer. L'état de la connexion au jeu s'affiche sous le menu.
 
 ### Styles
+
+Le style s'applique à tous les overlays à la fois (`overlay_style` dans la config ; depuis la config v5,
+qui reprend le style le plus utilisé des anciens réglages par overlay).
 
 - **Compact** (par défaut) : une ligne, fond discret. Exemple en partie : `1 103 · Champion I · II | div +24 · Champ II +92 | 5V 3D 🔥3V +27`.
 - **Minimal** : même contenu, sans fond, texte avec ombre portée (façon HUD esport).
