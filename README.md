@@ -16,9 +16,15 @@ touche ou un bouton de manette, historique.
 ## Lancer
 
 1. Rocket League en **Fenêtré sans bordure** (le plein écran exclusif cache les overlays).
-2. Double-clic sur `run.bat`. Une icône « RL » apparaît dans la barre des tâches.
+2. Double-clic sur `run.bat`. Le logo apparaît dans la zone de notification Windows.
 3. **Double-clic sur l'icône** (ou clic droit → Paramètres…) pour ouvrir les paramètres.
    `run.bat --settings` les ouvre directement.
+
+Pour ajouter **RLOverlay** au menu Démarrer :
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-start-menu.ps1`.
+Le raccourci ouvre les paramètres sans console. Le même logo est utilisé dans la
+barre des tâches pour la fenêtre des paramètres et dans la zone de notification
+quand l'overlay tourne en arrière-plan. Relancer le script après un déplacement du projet.
 
 ## Paramètres
 

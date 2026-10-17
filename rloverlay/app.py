@@ -7,6 +7,7 @@ Le jeu doit être en mode « Fenêtré sans bordure » (le plein écran exclusif
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 import sys
@@ -14,7 +15,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QAction, QDesktopServices, QIcon
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
@@ -32,6 +33,7 @@ from .settings import SettingsWindow
 from .winutil import game_focused, key_down
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+ICON_PATH = Path(__file__).resolve().parent / "assets" / "rloverlay.ico"
 
 
 PROJECT_RANKS_DIR = Path(__file__).resolve().parent.parent / "ranks"
@@ -54,27 +56,7 @@ def load_rank_icons(*folders: Path) -> dict[str, str]:
 
 
 def make_icon() -> QIcon:
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    path = QPainterPath()
-    path.moveTo(32, 3)
-    path.lineTo(58, 13)
-    path.lineTo(58, 36)
-    path.cubicTo(58, 50, 46, 58, 32, 62)
-    path.cubicTo(18, 58, 6, 50, 6, 36)
-    path.lineTo(6, 13)
-    path.closeSubpath()
-    p.fillPath(path, QColor("#b06bff"))
-    p.setPen(QColor("#ffffff"))
-    f = p.font()
-    f.setBold(True)
-    f.setPixelSize(26)
-    p.setFont(f)
-    p.drawText(pm.rect().adjusted(0, -2, 0, 0), Qt.AlignCenter, "RL")
-    p.end()
-    return QIcon(pm)
+    return QIcon(str(ICON_PATH))
 
 
 class OverlayWindow(QWidget):
@@ -325,9 +307,16 @@ def main(argv: list[str] | None = None) -> int:
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-logging")
+    if sys.platform == "win32":
+        # Distinct de Python pour l'icône et le regroupement dans la barre des tâches.
+        shell32 = ctypes.WinDLL("shell32")
+        shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.c_wchar_p]
+        shell32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+        shell32.SetCurrentProcessExplicitAppUserModelID("Carbone.RLOverlay")
     qapp = QApplication(sys.argv[:1])
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setApplicationName(APP_NAME)
+    qapp.setWindowIcon(make_icon())
     app = App(args)
     app.start()
     try:
