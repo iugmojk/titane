@@ -17,6 +17,7 @@ REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemand
 LEAVE_GRACE_SEC = 2        # laisse arriver MatchEnded après la sortie du serveur
 MAX_REMOTE_MATCH_DELTA = 40  # au-delà, impossible d'attribuer la valeur serveur à une seule partie
 REMOTE_ROSTER_RETRY_SEC = 30
+PLAYER_MMR_MEMORY_SEC = 6 * 3600  # MMR d'un autre joueur réutilisé sans requête pendant ce délai
 MAX_ROSTER_RETRIES = 2
 
 
@@ -265,7 +266,15 @@ class Engine:
             roster = sorted(m["players"].values(), key=lambda p: (
                 p["team"] == m["my_team"], p["is_me"]))
             all_ids = [p["id"] for p in roster if p["id"] and p.get("present") is not False]
-            self.remote.request(all_ids, names={p["id"]: p["name"] for p in roster if p["id"]})
+            # 3e source : un joueur déjà récupéré il y a peu ne coûte aucune requête.
+            remembered = self.store.cached_player_mmr([i for i in all_ids if i != self.account["id"]],
+                                                      PLAYER_MMR_MEMORY_SEC)
+            for pid, pls in remembered.items():
+                self.remote_mmr.setdefault(pid, pls)
+            ask = [i for i in all_ids if i not in remembered]
+            self.remote.self_id = self.account["id"]
+            if ask:
+                self.remote.request(ask, names={p["id"]: p["name"] for p in roster if p["id"]})
 
     def _finish(self, winner) -> None:
         m = self.match
@@ -365,6 +374,8 @@ class Engine:
                                         if isinstance(v.get("mmr"), (int, float))
                                         and math.isfinite(v["mmr"])}
             me = self.account["id"] if self.account else None
+            # Mémorisés pour les prochaines parties (ton propre MMR vient du log, pas de cette mémoire)
+            self.store.save_player_mmr({pid: self.remote_mmr[pid] for pid in results if pid != me})
             if me and me in results:
                 self._apply_remote_self(self.remote_mmr[me])
             self._touch()

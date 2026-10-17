@@ -53,6 +53,15 @@ CREATE TABLE IF NOT EXISTS mmr_snapshots (
     at          REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snap ON mmr_snapshots(account_id, playlist, at);
+CREATE TABLE IF NOT EXISTS player_mmr_cache (
+    player_id   TEXT NOT NULL,          -- 'epic:…' / 'steam:…'
+    playlist    TEXT NOT NULL,          -- '2v2', '1v1'…
+    mmr         REAL NOT NULL,
+    tier        TEXT,                   -- nom renvoyé par la source (« Champion I »)
+    division    TEXT,
+    at          REAL NOT NULL,
+    PRIMARY KEY (player_id, playlist)
+);
 """
 
 
@@ -68,6 +77,41 @@ class Store:
     def close(self) -> None:
         with self.lock:
             self.db.close()
+
+    # --- mémoire des MMR des autres joueurs (évite de redemander un joueur déjà vu) ---------
+
+    def save_player_mmr(self, results: dict[str, dict], at: float | None = None) -> None:
+        at = time.time() if at is None else at
+        rows = [(pid, pl, float(e["mmr"]), e.get("tier"), e.get("division"), at)
+                for pid, pls in results.items() if pid
+                for pl, e in (pls or {}).items() if isinstance(e, dict) and e.get("mmr") is not None]
+        if not rows:
+            return
+        with self.lock, self.db:
+            self.db.executemany(
+                "INSERT INTO player_mmr_cache(player_id, playlist, mmr, tier, division, at) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT(player_id, playlist) DO UPDATE SET mmr = excluded.mmr, tier = excluded.tier, "
+                "division = excluded.division, at = excluded.at", rows)
+
+    def cached_player_mmr(self, player_ids: list[str], max_age_sec: float) -> dict[str, dict]:
+        """{id: {'2v2': {'mmr', 'tier', 'division', 'at'}}} pour les joueurs vus il y a moins de max_age_sec."""
+        ids = [p for p in dict.fromkeys(player_ids) if p]
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        with self.lock:
+            rows = self.db.execute(
+                f"SELECT * FROM player_mmr_cache WHERE player_id IN ({marks}) AND at >= ?",
+                (*ids, time.time() - max_age_sec)).fetchall()
+        out: dict[str, dict] = {}
+        for r in rows:
+            entry = {"mmr": r["mmr"], "at": r["at"]}
+            if r["tier"]:
+                entry["tier"] = r["tier"]
+            if r["division"]:
+                entry["division"] = r["division"]
+            out.setdefault(r["player_id"], {})[r["playlist"]] = entry
+        return out
 
     # --- comptes -----------------------------------------------------------------------------
 

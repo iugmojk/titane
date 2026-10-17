@@ -128,6 +128,15 @@ secours », ou dans `local.json` (section `tracker`, ou `rlstats` pour l'ancien 
   d'expiration à chaque partie), puis le principal est retenté automatiquement.
 - `api.tracker.gg` (API interne du site, protégée par Cloudflare) n'est jamais utilisé.
 
+### Sobriété (pas de bannissement)
+
+- **Mémoire locale** (3e source) : chaque MMR récupéré est gardé 6 h dans `history.db` ; un joueur recroisé
+  dans ce délai ne coûte aucune requête.
+- Joueur introuvable sur Tracker : pas redemandé pendant 6 h. Ton propre MMR n'est jamais demandé à
+  Tracker (le log du jeu le donne).
+- Budget par heure glissante : 120 appels au serveur principal, 40 à Tracker ; au-delà, l'app attend.
+- « Trop de requêtes » (429) ou clé refusée (401/403) : la source concernée est laissée tranquille 30 min.
+
 ## Logos de rang officiels
 
 Ils ne sont pas versionnés (images de Psyonix). L'app les cherche dans `%APPDATA%\RLOverlay\ranks\` puis

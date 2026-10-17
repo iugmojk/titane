@@ -80,8 +80,13 @@ def _get(cfg: dict, url: str) -> dict:
 
 def fetch_tracker(cfg: dict, ids: list[str], names: dict[str, str],
                   on_partial: Callable[[dict[str, dict]], None] | None = None,
-                  cancelled: Callable[[], bool] | None = None) -> dict[str, dict]:
-    """Un appel par joueur (au plus MAX_CALLS). Clé refusée ou limite atteinte : arrêt immédiat."""
+                  cancelled: Callable[[], bool] | None = None,
+                  allow_call: Callable[[], bool] | None = None,
+                  on_not_found: Callable[[str], None] | None = None) -> dict[str, dict]:
+    """Un appel par joueur (au plus MAX_CALLS). Clé refusée ou limite atteinte : arrêt immédiat.
+
+    allow_call() est consulté avant chaque appel (budget horaire) ; on_not_found(id) reçoit les joueurs
+    inconnus de Tracker, pour ne pas les redemander tout de suite."""
     if not cfg.get("api_key"):
         raise RuntimeError("Clé Tracker absente")
     base = str(cfg.get("url") or DEFAULT_TRACKER_URL).rstrip("/")
@@ -94,6 +99,8 @@ def fetch_tracker(cfg: dict, ids: list[str], names: dict[str, str],
         target = tracker_target(pid, names.get(pid))
         if target is None:
             continue
+        if allow_call is not None and not allow_call():
+            break  # budget horaire atteint : on n'insiste pas
         slug, ident = target
         url = f"{base}/v2/rocket-league/standard/profile/{slug}/{urllib.parse.quote(ident, safe='')}"
         try:
@@ -101,7 +108,9 @@ def fetch_tracker(cfg: dict, ids: list[str], names: dict[str, str],
         except HttpError as e:
             if e.code in (401, 403, 429):
                 raise  # clé refusée ou limite de Tracker : inutile d'insister
-            last_error = e  # 404 : joueur introuvable (pseudo changé, compte privé…)
+            if e.code == 404 and on_not_found is not None:
+                on_not_found(pid)  # joueur introuvable (pseudo changé, compte privé…)
+            last_error = e
             continue
         except (RuntimeError, ValueError) as e:
             last_error = e

@@ -186,3 +186,105 @@ class TestTrackerLocalSecrets(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSobriety(unittest.TestCase):
+    """Pas de rafales : budget horaire, joueurs introuvables oubliés, pause après un refus."""
+
+    def make(self, tracker_calls, behaviour=None):
+        from unittest import mock
+
+        from rloverlay import remote_mmr, tracker_mmr
+
+        def fake_tracker(cfg, ids, names, on_partial=None, cancelled=None, allow_call=None, on_not_found=None):
+            out = {}
+            for pid in ids:
+                if allow_call is not None and not allow_call():
+                    break
+                tracker_calls.append(pid)
+                if behaviour == "429":
+                    raise remote_mmr.HttpError(429, "rate limited")
+                if pid.endswith("inconnu"):
+                    on_not_found(pid)
+                    continue
+                out[pid] = {"2v2": {"mmr": 1000.0}}
+            return out
+
+        r = RemoteMmr({"enabled": False}, Path("x"), lambda *a: None, tracker={"enabled": True, "api_key": "k"})
+        patcher = mock.patch.object(tracker_mmr, "fetch_tracker", fake_tracker)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return r
+
+    def test_never_asks_tracker_for_own_profile(self):
+        calls = []
+        r = self.make(calls)
+        r.self_id = "epic:moi"
+        self.assertEqual(r._fetch(["epic:moi", "epic:autre"]), {"epic:autre": {"2v2": {"mmr": 1000.0}}})
+        self.assertEqual(calls, ["epic:autre"])
+
+    def test_unknown_player_not_asked_again(self):
+        calls = []
+        r = self.make(calls)
+        r._fetch(["epic:inconnu"])
+        r._fetch(["epic:inconnu"])
+        self.assertEqual(calls, ["epic:inconnu"])
+
+    def test_hourly_budget(self):
+        from rloverlay import remote_mmr
+
+        calls = []
+        r = self.make(calls)
+        for i in range(remote_mmr.HOURLY_BUDGET["tracker"] + 10):
+            r._fetch([f"epic:j{i}"])
+        self.assertEqual(len(calls), remote_mmr.HOURLY_BUDGET["tracker"])
+
+    def test_rate_limit_pauses_tracker(self):
+        calls = []
+        r = self.make(calls, behaviour="429")
+        with self.assertRaises(RuntimeError) as ctx:
+            r._fetch(["epic:a", "epic:b"])
+        self.assertIn("429", str(ctx.exception))
+        self.assertEqual(calls, ["epic:a"])  # arrêt au premier refus
+        self.assertEqual(r._fetch(["epic:c"]), {})  # en pause : aucun appel
+        self.assertEqual(calls, ["epic:a"])
+
+
+class TestLocalMemory(unittest.TestCase):
+    def test_recent_player_mmr_served_without_request(self):
+        from rloverlay.engine import Engine
+        from rloverlay.launchlog import LogEvent
+        from rloverlay.ranks import RankTable
+        from rloverlay.store import Store
+
+        class Remote:
+            enabled = True
+
+            def __init__(self):
+                self.asked = []
+
+            def request(self, ids, force=False, names=None):
+                self.asked.append(list(ids))
+
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(Path(d) / "t.db")
+            try:
+                store.save_player_mmr({"epic:e1": {"2v2": {"mmr": 1180, "tier": "Champion I",
+                                                           "division": "Division III"}}})
+                remote = Remote()
+                cfg = {"count_casual": True, "postgame_seconds": 25, "overlays": {}}
+                e = Engine(store, RankTable(), cfg, remote=remote)
+                e.on_log_event(LogEvent("account", {"id": "epic:moi", "name": "Moi"}), False)
+                e.on_log_event(LogEvent("mmr", {"mu": 50, "tier": 16, "playlist": 11, "at": time.time(),
+                                                "party_size": 1}), False)
+                players = [{"Name": "Moi", "PrimaryId": "Epic|moi|0", "TeamNum": 0, "Shortcut": 1},
+                           {"Name": "Opp1", "PrimaryId": "Epic|e1|0", "TeamNum": 1, "Shortcut": 2},
+                           {"Name": "Opp2", "PrimaryId": "Steam|42|0", "TeamNum": 1, "Shortcut": 3}]
+                e.on_stats_event("UpdateState", {"MatchGuid": "G1", "Players": players, "Game": {
+                    "Teams": [{"TeamNum": 0, "Score": 0}, {"TeamNum": 1, "Score": 0}], "TimeSeconds": 300}})
+                self.assertNotIn("epic:e1", remote.asked[0])  # déjà en mémoire : pas de requête
+                self.assertIn("steam:42", remote.asked[0])
+                self.assertEqual(e.remote_mmr["epic:e1"]["2v2"]["mmr"], 1180)
+                self.assertEqual(store.cached_player_mmr(["epic:e1"], max_age_sec=0.0), {})  # expirée
+            finally:
+                store.close()

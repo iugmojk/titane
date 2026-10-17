@@ -175,6 +175,9 @@ def parse_players_response(payload: Any, requested: list[str]) -> dict[str, dict
 
 
 PRIMARY_PAUSE_SEC = 120  # après un échec du serveur principal, Tracker seul pendant ce délai
+REFUSED_PAUSE_SEC = 30 * 60  # « trop de requêtes » (429) ou clé refusée (401/403) : la source est laissée tranquille
+NOT_FOUND_PAUSE_SEC = 6 * 3600  # joueur inconnu de Tracker : pas redemandé avant ce délai
+HOURLY_BUDGET = {"primary": 120, "tracker": 40}  # appels réseau au plus par heure glissante, par source
 
 
 class RemoteMmr(threading.Thread):
@@ -188,6 +191,10 @@ class RemoteMmr(threading.Thread):
         self._names: dict[str, str] = {}  # id joueur -> pseudo (Tracker cherche par pseudo)
         # Serveur principal en échec : on passe directement par Tracker jusqu'à cette heure
         self._primary_paused_until = 0.0
+        self._tracker_paused_until = 0.0
+        self._tracker_not_found: dict[str, float] = {}  # id -> heure jusqu'à laquelle on ne le redemande pas
+        self._calls: dict[str, list[float]] = {"primary": [], "tracker": []}
+        self.self_id: str | None = None  # ton compte : jamais demandé à Tracker (le log du jeu suffit)
         self.sample_path = sample_path
         self.on_result = on_result  # (résultats, erreur éventuelle)
         self._q: queue.Queue[list[tuple[str, bool]]] = queue.Queue()
@@ -289,11 +296,27 @@ class RemoteMmr(threading.Thread):
                 with self._cache_lock:
                     self._inflight.difference_update(ids)
 
+    def _budget_ok(self, source: str) -> bool:
+        """Compte un appel réseau s'il reste du budget sur l'heure glissante."""
+        now = time.time()
+        calls = [t for t in self._calls[source] if now - t < 3600]
+        self._calls[source] = calls
+        if len(calls) >= HOURLY_BUDGET[source]:
+            return False
+        calls.append(now)
+        return True
+
+    @staticmethod
+    def _pause_for(e: Exception, default: float) -> float:
+        return REFUSED_PAUSE_SEC if getattr(e, "code", None) in (401, 403, 429) else default
+
     def _fetch(self, ids: list[str]) -> dict[str, dict]:
         out: dict[str, dict] = {}
         primary_error: Exception | None = None
-        skip_primary = self.tracker_enabled and time.time() < self._primary_paused_until
-        if self.primary_enabled and not skip_primary:
+        # Le budget n'est compté que si le principal est vraiment appelé
+        skip_primary = (not self.primary_enabled or time.time() < self._primary_paused_until
+                        or not self._budget_ok("primary"))
+        if not skip_primary:
             try:
                 out = fetch_players(self.cfg, ids, self.sample_path, on_partial=self._publish,
                                     cancelled=self._stop_event.is_set)
@@ -301,17 +324,29 @@ class RemoteMmr(threading.Thread):
             except Exception as e:  # serveur injoignable, clé refusée… : Tracker prend le relais
                 primary_error = e
                 # Évite d'attendre son délai d'expiration à chaque partie ; il est retenté ensuite.
-                self._primary_paused_until = time.time() + PRIMARY_PAUSE_SEC
-        missing = [i for i in ids if i not in out]
+                self._primary_paused_until = time.time() + self._pause_for(e, PRIMARY_PAUSE_SEC)
+        elif self.primary_enabled and not self.tracker_enabled:
+            raise RuntimeError("Serveur MMR en pause (trop de requêtes récentes ou refus)")
+        now = time.time()
+        missing = [i for i in ids if i not in out and i != self.self_id
+                   and self._tracker_not_found.get(i, 0) <= now]
+        if missing and self.tracker_enabled and now < self._tracker_paused_until:
+            missing = []
         if missing and self.tracker_enabled and not self._stop_event.is_set():
             from .tracker_mmr import fetch_tracker  # import local : tracker_mmr importe ce module
 
             with self._cache_lock:
                 names = dict(self._names)
+
+            def not_found(pid: str) -> None:
+                self._tracker_not_found[pid] = time.time() + NOT_FOUND_PAUSE_SEC
+
             try:
                 out.update(fetch_tracker(self.tracker, missing, names, on_partial=self._publish,
-                                         cancelled=self._stop_event.is_set))
+                                         cancelled=self._stop_event.is_set,
+                                         allow_call=lambda: self._budget_ok("tracker"), on_not_found=not_found))
             except Exception as e:
+                self._tracker_paused_until = time.time() + self._pause_for(e, PRIMARY_PAUSE_SEC)
                 if primary_error is not None or not self.primary_enabled:
                     raise RuntimeError(f"Tracker : {e}") from None
                 return out
