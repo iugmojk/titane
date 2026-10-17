@@ -316,7 +316,7 @@ class TestEngine(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            def request(self, ids, force=False):
+            def request(self, ids, force=False, names=None):
                 self.calls.append((ids, force))
 
         remote = self.e.remote = Remote()
@@ -340,7 +340,7 @@ class TestEngine(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            def request(self, ids, force=False):
+            def request(self, ids, force=False, names=None):
                 self.calls.append(ids)
 
         remote = self.e.remote = Remote()

@@ -6,6 +6,7 @@ import copy
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from . import APP_NAME
 
@@ -83,6 +84,13 @@ DEFAULTS: dict = {
     # Écran utilisé (0 = principal)
     "screen_index": 0,
     "ui_scale": 1.0,
+    # Source de secours : API publique de Tracker Network (clé TRN-Api-Key validée pour Rocket League)
+    "tracker_mmr": {
+        "enabled": False,
+        "url": "https://public-api.tracker.gg",
+        "api_key": "",
+        "timeout_sec": 8,
+    },
     # Serveur MMR externe (optionnel, avec l'accord de son propriétaire et une clé API à toi)
     "remote_mmr": {
         "enabled": False,
@@ -172,22 +180,38 @@ def load() -> dict:
 LOCAL_SECRETS = Path(__file__).resolve().parent.parent / "local.json"
 
 
+# Sections de local.json -> section de la config. « rlstats » est accepté comme ancien nom de la section Tracker.
+LOCAL_SECTIONS = {"remote_mmr": ("remote_mmr",), "tracker_mmr": ("tracker", "tracker_mmr", "rlstats")}
+# Hôte interne du site tracker.gg (protégé par Cloudflare) : les clés développeur passent par l'API publique
+TRACKER_SITE_HOSTS = ("api.tracker.gg", "tracker.gg")
+
+
 def apply_local_secrets(cfg: dict, path: Path) -> bool:
-    """Reprend la clé API de local.json si la config n'en a pas encore (sans écraser un choix existant)."""
-    if not path.exists() or cfg["remote_mmr"].get("api_key"):
+    """Reprend les clés API de local.json si la config n'en a pas encore (sans écraser un choix existant)."""
+    if not path.exists():
         return False
     try:
-        local = json.loads(path.read_text(encoding="utf-8")).get("remote_mmr") or {}
-    except (OSError, json.JSONDecodeError, AttributeError):
+        local_all = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
         return False
-    key = str(local.get("api_key") or "").strip()
-    if not key:
+    if not isinstance(local_all, dict):
         return False
-    cfg["remote_mmr"]["api_key"] = key
-    cfg["remote_mmr"]["enabled"] = bool(local.get("enabled", True))
-    if local.get("url"):
-        cfg["remote_mmr"]["url"] = str(local["url"]).strip()
-    return True
+    changed = False
+    for target, names in LOCAL_SECTIONS.items():
+        dest = cfg.get(target)
+        if not isinstance(dest, dict) or dest.get("api_key"):
+            continue
+        local = next((local_all[n] for n in names if isinstance(local_all.get(n), dict)), {})
+        key = str(local.get("api_key") or "").strip()
+        if not key:
+            continue
+        dest["api_key"] = key
+        dest["enabled"] = bool(local.get("enabled", True))
+        url = str(local.get("url") or "").strip()
+        if url and not (target == "tracker_mmr" and urlparse(url).hostname in TRACKER_SITE_HOSTS):
+            dest["url"] = url
+        changed = True
+    return changed
 
 
 def save(cfg: dict) -> None:

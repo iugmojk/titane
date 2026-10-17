@@ -265,7 +265,7 @@ class Engine:
             roster = sorted(m["players"].values(), key=lambda p: (
                 p["team"] == m["my_team"], p["is_me"]))
             all_ids = [p["id"] for p in roster if p["id"] and p.get("present") is not False]
-            self.remote.request(all_ids)
+            self.remote.request(all_ids, names={p["id"]: p["name"] for p in roster if p["id"]})
 
     def _finish(self, winner) -> None:
         m = self.match
@@ -434,7 +434,8 @@ class Engine:
             if self._remote_self_at and now >= self._remote_self_at:
                 self._remote_self_at = 0.0
                 if self.remote is not None and self.account:
-                    self.remote.request([self.account["id"]], force=True)
+                    self.remote.request([self.account["id"]], force=True,
+                                        names={self.account["id"]: self.account["name"]})
 
     def set_flag(self, name: str, on: bool) -> None:
         with self.lock:

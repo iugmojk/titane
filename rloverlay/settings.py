@@ -695,7 +695,40 @@ class SettingsWindow(QWidget):
             "API personnelle (en-tête X-API-Key) : demande-lui la tienne. L'app s'identifie comme « RLOverlay » "
             "et n'envoie qu'une requête groupée quand les joueurs de la partie changent. Sans serveur, l'overlay "
             "affiche ton historique avec ces joueurs.", "hint")
-        return scroll_page(card(self.rm_enabled, explain), card(fields))
+        return scroll_page(card(self.rm_enabled, explain), card(fields), self._tracker_card())
+
+    def _tracker_card(self) -> QWidget:
+        t = self.cfg.get("tracker_mmr") or {}
+        self.tr_enabled = QCheckBox("Utiliser Tracker Network en secours")
+        self.tr_enabled.setChecked(bool(t.get("enabled")))
+        self.tr_key = QLineEdit(t.get("api_key", ""))
+        self.tr_key.setEchoMode(QLineEdit.Password)
+        self.tr_key.setPlaceholderText("Clé TRN-Api-Key validée pour Rocket League")
+        show = QPushButton("Afficher")
+        show.setCheckable(True)
+        show.setMinimumWidth(90)
+        show.toggled.connect(lambda on: (self.tr_key.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password),
+                                         show.setText("Masquer" if on else "Afficher")))
+        test = QPushButton("Tester Tracker")
+        test.clicked.connect(self._test_tracker)
+        self.tr_result = label("", "hint")
+        fields = QWidget()
+        fields.setObjectName("plain")
+        grid = QGridLayout(fields)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.addWidget(label("Clé API", "hint"), 0, 0)
+        grid.addWidget(self.tr_key, 0, 1)
+        grid.addWidget(show, 0, 2)
+        grid.addWidget(test, 1, 1, Qt.AlignLeft)
+        grid.addWidget(self.tr_result, 2, 1, 1, 2)
+        self.tr_enabled.toggled.connect(fields.setEnabled)
+        fields.setEnabled(self.tr_enabled.isChecked())
+        explain = label(
+            "Si le serveur ci-dessus ne répond pas, ou ne connaît pas un joueur, l'app interroge l'API publique de "
+            "Tracker Network (public-api.tracker.gg), un joueur à la fois, recherché par son pseudo (SteamID pour "
+            "Steam). Il faut une clé TRN-Api-Key validée pour Rocket League.", "hint")
+        return card(label("Source de secours : Tracker Network", "h2"), self.tr_enabled, explain, fields)
 
     def _page_general(self) -> QWidget:
         self.g_focus = QCheckBox("N'afficher les overlays que quand Rocket League est au premier plan")
@@ -815,6 +848,47 @@ class SettingsWindow(QWidget):
 
         QTimer.singleShot(150, check)
 
+    def _test_tracker(self) -> None:
+        from .tracker_mmr import DEFAULT_TRACKER_URL, fetch_tracker
+
+        acc = self.account()
+        if not acc:
+            self.tr_result.setText("Compte non détecté : lance Rocket League une fois.")
+            set_tone(self.tr_result, "err")
+            return
+        url = (self.cfg.get("tracker_mmr") or {}).get("url") or DEFAULT_TRACKER_URL
+        cfg = {"url": url, "api_key": self.tr_key.text().strip(), "timeout_sec": 10}
+        self.tr_result.setText("Test en cours…")
+        set_tone(self.tr_result, "hint")
+        box: dict = {}
+
+        def work() -> None:
+            try:
+                box["res"] = fetch_tracker(cfg, [acc["id"]], {acc["id"]: acc["name"]})
+            except Exception as e:  # message affiché tel quel
+                box["err"] = str(e)
+
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+
+        def check() -> None:
+            if th.is_alive():
+                QTimer.singleShot(150, check)
+                return
+            mine = (box.get("res") or {}).get(acc["id"])
+            if "err" in box:
+                self.tr_result.setText(f"Échec · {box['err']}")
+                set_tone(self.tr_result, "err")
+            elif mine:
+                txt = " · ".join(f"{k} {round(v['mmr'])}" for k, v in mine.items())
+                self.tr_result.setText(f"Connexion OK · {acc['name']} : {txt}")
+                set_tone(self.tr_result, "ok")
+            else:
+                self.tr_result.setText(f"Connexion OK, mais « {acc['name']} » est introuvable sur Tracker.")
+                set_tone(self.tr_result, "err")
+
+        QTimer.singleShot(150, check)
+
     def _set_result(self, text: str, kind: str) -> None:
         self.rm_result.setText(text)
         set_tone(self.rm_result, kind)
@@ -831,6 +905,8 @@ class SettingsWindow(QWidget):
                                   "mode": w["mode"].currentData()}
         cfg["remote_mmr"].update(enabled=self.rm_enabled.isChecked(), url=self.rm_url.text().strip(),
                                  api_key=self.rm_key.text().strip())
+        cfg.setdefault("tracker_mmr", {}).update(enabled=self.tr_enabled.isChecked(),
+                                                 api_key=self.tr_key.text().strip())
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),
                    screen_index=self.g_screen.currentData() or 0, ui_scale=round(self.g_scale.value() / 100, 2),
                    launch_log_path=self.g_log.text().strip(), statsapi_port=self.g_port.value())

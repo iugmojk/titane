@@ -174,10 +174,20 @@ def parse_players_response(payload: Any, requested: list[str]) -> dict[str, dict
     return out
 
 
+PRIMARY_PAUSE_SEC = 120  # après un échec du serveur principal, Tracker seul pendant ce délai
+
+
 class RemoteMmr(threading.Thread):
-    def __init__(self, cfg: dict, sample_path: Path, on_result: Callable[[dict[str, dict], str | None], None]):
+    """Serveur principal (celui de l'ami), puis Tracker Network en secours pour les joueurs manquants."""
+
+    def __init__(self, cfg: dict, sample_path: Path, on_result: Callable[[dict[str, dict], str | None], None],
+                 tracker: dict | None = None):
         super().__init__(daemon=True, name="RemoteMmr")
         self.cfg = cfg
+        self.tracker = tracker or {}
+        self._names: dict[str, str] = {}  # id joueur -> pseudo (Tracker cherche par pseudo)
+        # Serveur principal en échec : on passe directement par Tracker jusqu'à cette heure
+        self._primary_paused_until = 0.0
         self.sample_path = sample_path
         self.on_result = on_result  # (résultats, erreur éventuelle)
         self._q: queue.Queue[list[tuple[str, bool]]] = queue.Queue()
@@ -191,17 +201,28 @@ class RemoteMmr(threading.Thread):
         self.last_error: str | None = None
 
     @property
-    def enabled(self) -> bool:
+    def primary_enabled(self) -> bool:
         return bool(self.cfg.get("enabled") and self.cfg.get("url"))
+
+    @property
+    def tracker_enabled(self) -> bool:
+        return bool(self.tracker.get("enabled") and self.tracker.get("api_key"))
+
+    @property
+    def enabled(self) -> bool:
+        return self.primary_enabled or self.tracker_enabled
 
     def stop(self) -> None:
         self._stop_event.set()
         self._q.put([])
 
-    def request(self, ids: list[str], force: bool = False) -> None:
+    def request(self, ids: list[str], force: bool = False, names: dict[str, str] | None = None) -> None:
         """Demande les MMR de ces joueurs (ceux encore en cache sont servis tout de suite)."""
         if not self.enabled or self._stop_event.is_set():
             return
+        if names:
+            with self._cache_lock:
+                self._names.update({k: v for k, v in names.items() if k and v})
         ttl = float(self.cfg.get("cache_minutes", 10)) * 60
         now = time.time()
         with self._cache_lock:
@@ -269,8 +290,37 @@ class RemoteMmr(threading.Thread):
                     self._inflight.difference_update(ids)
 
     def _fetch(self, ids: list[str]) -> dict[str, dict]:
-        return fetch_players(self.cfg, ids, self.sample_path, on_partial=self._publish,
-                             cancelled=self._stop_event.is_set)
+        out: dict[str, dict] = {}
+        primary_error: Exception | None = None
+        skip_primary = self.tracker_enabled and time.time() < self._primary_paused_until
+        if self.primary_enabled and not skip_primary:
+            try:
+                out = fetch_players(self.cfg, ids, self.sample_path, on_partial=self._publish,
+                                    cancelled=self._stop_event.is_set)
+                self._primary_paused_until = 0.0
+            except Exception as e:  # serveur injoignable, clé refusée… : Tracker prend le relais
+                primary_error = e
+                # Évite d'attendre son délai d'expiration à chaque partie ; il est retenté ensuite.
+                self._primary_paused_until = time.time() + PRIMARY_PAUSE_SEC
+        missing = [i for i in ids if i not in out]
+        if missing and self.tracker_enabled and not self._stop_event.is_set():
+            from .tracker_mmr import fetch_tracker  # import local : tracker_mmr importe ce module
+
+            with self._cache_lock:
+                names = dict(self._names)
+            try:
+                out.update(fetch_tracker(self.tracker, missing, names, on_partial=self._publish,
+                                         cancelled=self._stop_event.is_set))
+            except Exception as e:
+                if primary_error is not None or not self.primary_enabled:
+                    raise RuntimeError(f"Tracker : {e}") from None
+                return out
+            if primary_error is not None and not out:
+                raise primary_error
+            return out
+        if primary_error is not None:
+            raise primary_error
+        return out
 
 
 class HttpError(RuntimeError):

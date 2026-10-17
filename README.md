@@ -104,6 +104,24 @@ Ton MMR en partie et les variations de fin de partie restent ceux du mode joué,
   n'est pas reconnu, le test le signale et ce fichier sert à adapter l'analyse.
 - Serveur indisponible ou clé absente : l'overlay affiche ton historique avec ces joueurs à la place.
 
+### Source de secours : Tracker Network
+
+Si le serveur principal ne répond pas, ou ne connaît pas un joueur, l'app interroge l'API publique de
+Tracker Network (`https://public-api.tracker.gg`, en-tête `TRN-Api-Key`), avec une clé validée pour
+Rocket League (accord du gérant). Clé à saisir dans Paramètres → Rangs des joueurs → « Source de
+secours », ou dans `local.json` (section `tracker`, ou `rlstats` pour l'ancien nom) :
+
+```json
+{ "tracker": { "api_key": "…" } }
+```
+
+- Tracker cherche par **pseudo** (Epic, PlayStation, Xbox) ou par SteamID64 ; l'ID Epic seul renvoie 404.
+  Le pseudo vient de l'API de stats du jeu. Les joueurs Switch ne sont pas cherchés.
+- Un appel par joueur (6 au plus par partie). Clé refusée ou limite atteinte (401/403/429) : arrêt immédiat.
+- Après un échec du serveur principal, Tracker est utilisé seul pendant 2 minutes (pas d'attente du délai
+  d'expiration à chaque partie), puis le principal est retenté automatiquement.
+- `api.tracker.gg` (API interne du site, protégée par Cloudflare) n'est jamais utilisé.
+
 ## Logos de rang officiels
 
 Ils ne sont pas versionnés (images de Psyonix). L'app les cherche dans `%APPDATA%\RLOverlay\ranks\` puis

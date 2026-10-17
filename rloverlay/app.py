@@ -176,10 +176,11 @@ class App:
     def _make_remote(self, start: bool = True) -> None:
         if self.remote is not None:
             self.remote.stop()
-        r = self.cfg["remote_mmr"]
+        r, t = self.cfg["remote_mmr"], self.cfg.get("tracker_mmr") or {}
         self.remote = None
-        if r.get("enabled") and r.get("url"):
-            self.remote = RemoteMmr(dict(r), self.ddir / "remote_sample.json", self.engine.on_remote_result)
+        if (r.get("enabled") and r.get("url")) or (t.get("enabled") and t.get("api_key")):
+            self.remote = RemoteMmr(dict(r), self.ddir / "remote_sample.json", self.engine.on_remote_result,
+                                    tracker=dict(t))
             if start:
                 self.remote.start()
         self.engine.remote = self.remote
@@ -187,12 +188,12 @@ class App:
 
     def apply_config(self, new: dict) -> None:
         """Appelé par la fenêtre de paramètres. Le dict est modifié sur place : le moteur le partage."""
-        old_remote = dict(self.cfg["remote_mmr"])
+        old_remote = (dict(self.cfg["remote_mmr"]), dict(self.cfg.get("tracker_mmr") or {}))
         old_screen, old_scale = self.cfg.get("screen_index"), self.cfg.get("ui_scale")
         self.cfg.clear()
         self.cfg.update(new)
         config_mod.save(self.cfg)
-        if dict(self.cfg["remote_mmr"]) != old_remote:
+        if (dict(self.cfg["remote_mmr"]), dict(self.cfg.get("tracker_mmr") or {})) != old_remote:
             self._make_remote()
         if self.cfg.get("ui_scale") != old_scale:
             self.window.view.setZoomFactor(float(self.cfg.get("ui_scale", 1.0)))
