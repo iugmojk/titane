@@ -110,7 +110,8 @@
                   border-radius: 8px; }
   #players .row.me { background: rgba(255,255,255,.06); }
   #players .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #players .name .plat { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; color: var(--faint); margin-right: 6px;
+  #players .name .plat { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+                         color: var(--faint); margin-right: 6px;
                          padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; vertical-align: 1px; }
   #players .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #players .val { text-align: right; }
@@ -176,7 +177,9 @@
   .cx-team + .cx-team { margin-top: 7px; }
   .cx-prow { display: grid; grid-template-columns: 22px 138px 46px auto; gap: 8px; align-items: center; font-size: 13px;
              min-height: 25px; }
-  .cx-prow .nm { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: #cfd6ea; }
+  .cx-prow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #cfd6ea; }
+  .cx-prow .pf { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint);
+                 margin-right: 5px; padding: 0 3px; border: 1px solid var(--line); border-radius: 3px; vertical-align: 1px; }
   .cx-prow.me .nm { color: #fff; }
   .cx-prow .mm { font-family: var(--num); font-weight: 700; text-align: right; color: var(--text); }
   .cx-prow .en { font-size: 11px; color: var(--muted); }
@@ -395,6 +398,9 @@ function renderPostgame(s) {
   startTimer(p);
 }
 
+const PLATFORMS = { epic: "Epic", steam: "Steam", psn: "PS", xbox: "Xbox", switch: "Switch" };
+const platTag = (r, cls) => PLATFORMS[r.platform] ? `<span class="${cls}">${PLATFORMS[r.platform]}</span>` : "";
+
 function encounterText(e) {
   if (!e || !e.count) return "Jamais croisé";
   const parts = [];
@@ -417,7 +423,7 @@ function renderPlayers(s) {
         const sub = r.is_me ? "C'est toi" : r.bot ? "Bot" : encounterText(r.encounters);
         return `<div class="row ${r.is_me ? "me" : ""}">
           ${badge(r.rank, 30)}
-          <div style="min-width:0"><div class="name"><span class="plat">${esc((r.platform || "").toUpperCase())}</span>${esc(r.name)}</div>
+          <div style="min-width:0"><div class="name">${platTag(r, "plat")}${esc(r.name)}</div>
             <div class="sub">${sub}${other ? ` · ${other}` : ""}</div></div>
           <div class="val"><div class="num">${fmt(r.mmr)}</div><div class="rk">${r.rank_mode ? esc(r.rank_mode) + " · " : ""}${r.rank ? `${esc(r.rank.name)}${r.rank.division ? " · " + r.rank.division : ""}` : (r.mmr == null ? "MMR inconnu" : "")}</div></div>
         </div>`;
@@ -565,7 +571,7 @@ function renderPlayersCompact(s) {
     const rows = P.rows.filter((r) => r.team === t);
     if (!rows.length) return "";
     return `<div class="cx-team" style="--tc:${t === 0 ? "var(--blue)" : "var(--orange)"}">${rows.map((r) => `
-      <div class="cx-prow ${r.is_me ? "me" : ""}">${badge(r.rank, 22)}<span class="nm">${esc(r.name)}</span>
+      <div class="cx-prow ${r.is_me ? "me" : ""}">${badge(r.rank, 22)}<span class="nm">${platTag(r, "pf")}${esc(r.name)}</span>
         <span class="mm">${fmt(r.mmr)}</span><span class="en">${r.rank_mode ? esc(r.rank_mode) + " · " : ""}${r.rank ? esc(shortRank(r.rank.name)) + (r.rank.division ? " · " + r.rank.division : "") : (r.rank_mode ? "MMR inconnu" : "")}${enc(r) ? ` · ${enc(r)}` : ""}</span></div>`).join("")}</div>`;
   }).join("");
   const warn = s.remote.enabled && s.remote.error ? `<div class="cx-sub" style="margin-top:6px">⚠ serveur MMR indisponible</div>` : "";
@@ -680,7 +686,7 @@ var DEMO = (() => {
     players: {
       my_team: 0, playlist: { id: 11, name: "2v2 classé" }, rows: [
         { name: "VtIrad", team: 0, is_me: true, bot: false, mate: true, platform: "epic", mmr: 1103, rank: C1, other_modes: {}, encounters: null },
-        { name: "Speedbatteur", team: 0, is_me: false, bot: false, mate: true, platform: "epic", mmr: 1088,
+        { name: "Speedbatteur", team: 0, is_me: false, bot: false, mate: true, platform: "xbox", mmr: 1088,
           rank: rank("Champion I", "champion", 16, "I", 0.1, 7, 107, "Champion II"), other_modes: { "1v1": 802, "3v3": 1011 },
           encounters: { count: 2, with: 2, with_wins: 2, against: 0, against_wins: 0 } },
         { name: "BlueGoblinz", team: 1, is_me: false, bot: false, mate: false, platform: "steam", mmr: 1141,
