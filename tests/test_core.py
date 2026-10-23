@@ -386,6 +386,42 @@ class TestEngine(unittest.TestCase):
         self.assertTrue(self.e.last_finished["exact"])
         self.assertEqual(self.e.view()["postgame"]["delta"], 9)
 
+    def test_party_member_gets_own_mmr_from_remote_with_one_retry(self):
+        # Un coéquipier lance les recherches : le log ne donne ni le mode ni ton MMR.
+        calls = []
+
+        class Remote:
+            enabled = True
+
+            def request(self, ids, force=False, names=None):
+                calls.append((ids, force))
+
+        self.queue(50)  # 1100, relevé lors d'une recherche précédente
+        self.e.queued = None
+        self.e.mmr[11]["at"] = 0
+        self.e.remote = Remote()
+        g = upd("G2", ROSTER, (3, 2))
+        g["Game"]["PlaylistId"] = 11
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": "G2"})
+        self.e.on_stats_event("UpdateState", g)
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        self.assertEqual(self.e.last_finished["mmr_before"], 1100)
+        calls.clear()
+        self.e._remote_self_at = 1
+        self.e.tick()
+        self.assertEqual(calls, [([ME_ID], True)])
+        self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1100}}}, None)  # source pas encore à jour
+        self.assertFalse(self.e.last_finished["exact"])
+        self.assertGreater(self.e._remote_self_at, time.time())
+        self.e._remote_self_at = 1
+        self.e.tick()
+        self.assertEqual(len(calls), 2)
+        self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1100}}}, None)
+        self.assertEqual(self.e._remote_self_at, 0.0)  # un seul nouvel essai
+        self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1110}}}, None)
+        self.assertTrue(self.e.last_finished["exact"])
+        self.assertEqual(self.e.mmr[11]["mmr"], 1110)
+
     def test_new_match_server_value_does_not_correct_previous_match(self):
         self.queue(50)
         self.play("first", 0, (3, 2))

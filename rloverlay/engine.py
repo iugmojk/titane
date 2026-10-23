@@ -14,6 +14,7 @@ from .store import Store
 
 QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
 REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemander son propre MMR
+REMOTE_SELF_RETRY_SEC = 20  # la source n'a pas encore la nouvelle valeur : un seul nouvel essai
 LEAVE_GRACE_SEC = 2        # laisse arriver MatchEnded après la sortie du serveur
 MAX_REMOTE_MATCH_DELTA = 40  # au-delà, impossible d'attribuer la valeur serveur à une seule partie
 REMOTE_ROSTER_RETRY_SEC = 30
@@ -47,6 +48,7 @@ class Engine:
         self.flags = {"players": False, "session": False}  # touches / boutons maintenus ou basculés
         self._pending_exact: list[dict] = []   # parties terminées qui attendent leur vrai MMR
         self._remote_self_at = 0.0
+        self._remote_self_retried = False
         self._derived: dict | None = None      # cache des stats tirées de la base
         self._finished_guids: list[str] = []
 
@@ -349,6 +351,7 @@ class Engine:
                 self._pending_exact.append({"match_id": match_id, "playlist": pl, "ended_at": now})
                 self._pending_exact = self._pending_exact[-5:]
                 self._remote_self_at = now + REMOTE_SELF_DELAY_SEC
+                self._remote_self_retried = False
 
         self.last_finished = {
             "match_id": match_id, "playlist": pl, "ranked": m["ranked"], "result": result,
@@ -410,6 +413,9 @@ class Engine:
                     self.store.set_match_mmr_after(lf["match_id"], val, True)
                 self._pending_exact = [p for p in self._pending_exact if p["match_id"] != lf["match_id"]]
             if pending and lf["playlist"] == pl and not lf["exact"] and not plausible:
+                if not self._remote_self_retried and not active and now - lf["ended_at"] < 60:
+                    self._remote_self_retried = True
+                    self._remote_self_at = now + REMOTE_SELF_RETRY_SEC
                 continue
             if not active and (cur is None or cur.get("source") != "log" or now - cur.get("at", 0) > 60):
                 self.mmr[pl] = {"mmr": val, "mu": None, "tier": None, "at": now, "source": "remote"}

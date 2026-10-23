@@ -194,7 +194,9 @@ class RemoteMmr(threading.Thread):
         self._tracker_paused_until = 0.0
         self._tracker_not_found: dict[str, float] = {}  # id -> heure jusqu'à laquelle on ne le redemande pas
         self._calls: dict[str, list[float]] = {"primary": [], "tracker": []}
-        self.self_id: str | None = None  # ton compte : jamais demandé à Tracker (le log du jeu suffit)
+        # Ton compte : demandé à Tracker seulement après une partie (force=True). En groupe, si un
+        # coéquipier lance les recherches, le log ne donne plus ton MMR.
+        self.self_id: str | None = None
         self.sample_path = sample_path
         self.on_result = on_result  # (résultats, erreur éventuelle)
         self._q: queue.Queue[list[tuple[str, bool]]] = queue.Queue()
@@ -276,9 +278,9 @@ class RemoteMmr(threading.Thread):
             ttl = float(self.cfg.get("cache_minutes", 10)) * 60
             with self._cache_lock:
                 now = time.time()
-                ids = [i for i, force in force_by_id.items()
-                       if force or i in self._forced_queued or i not in self._cache
-                       or now - self._cache[i][0] >= ttl]
+                forced = {i for i, force in force_by_id.items() if force or i in self._forced_queued}
+                ids = [i for i in force_by_id
+                       if i in forced or i not in self._cache or now - self._cache[i][0] >= ttl]
                 self._queued.difference_update(force_by_id)
                 self._forced_queued.difference_update(force_by_id)
                 self._inflight.update(ids)
@@ -286,7 +288,7 @@ class RemoteMmr(threading.Thread):
                 continue
             self._last_call = time.time()
             try:
-                self._fetch(ids)
+                self._fetch(ids, forced)
                 self.last_error = None
             except Exception as e:  # réseau, HTTP, JSON… : l'overlay retombe sur l'historique
                 self.last_error = str(e)[:200]
@@ -310,7 +312,7 @@ class RemoteMmr(threading.Thread):
     def _pause_for(e: Exception, default: float) -> float:
         return REFUSED_PAUSE_SEC if getattr(e, "code", None) in (401, 403, 429) else default
 
-    def _fetch(self, ids: list[str]) -> dict[str, dict]:
+    def _fetch(self, ids: list[str], forced: set[str] | None = None) -> dict[str, dict]:
         out: dict[str, dict] = {}
         primary_error: Exception | None = None
         # Le budget n'est compté que si le principal est vraiment appelé
@@ -328,7 +330,7 @@ class RemoteMmr(threading.Thread):
         elif self.primary_enabled and not self.tracker_enabled:
             raise RuntimeError("Serveur MMR en pause (trop de requêtes récentes ou refus)")
         now = time.time()
-        missing = [i for i in ids if i not in out and i != self.self_id
+        missing = [i for i in ids if i not in out and (i != self.self_id or i in (forced or ()))
                    and self._tracker_not_found.get(i, 0) <= now]
         if missing and self.tracker_enabled and now < self._tracker_paused_until:
             missing = []

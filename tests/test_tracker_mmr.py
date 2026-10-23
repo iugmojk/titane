@@ -156,6 +156,25 @@ class TestTrackerFetch(unittest.TestCase):
             r._fetch(["epic:aaa"])
             self.assertEqual(calls["primary"], 2)
 
+    def test_own_account_goes_to_tracker_only_when_forced(self):
+        from unittest import mock
+
+        from rloverlay import remote_mmr
+
+        def primary_down(*a, **k):
+            raise RuntimeError("Serveur injoignable : timed out")
+
+        r = RemoteMmr({"enabled": True, "url": "http://x", "api_key": "k"}, Path("x"), lambda *a: None,
+                      tracker={"enabled": True, "url": self.url, "api_key": "cle-trn"})
+        r.self_id = "epic:aaa"
+        r._names["epic:aaa"] = "Joueur Un"
+        with mock.patch.object(remote_mmr, "fetch_players", primary_down):
+            with self.assertRaises(RuntimeError):
+                r._fetch(["epic:aaa"])  # composition d'équipe : ton compte n'est pas demandé à Tracker
+            self.assertEqual(_Tracker.calls, [])
+            # Après une partie (force=True) : seule source possible si le log ne donne pas ton MMR
+            self.assertEqual(r._fetch(["epic:aaa"], {"epic:aaa"})["epic:aaa"]["2v2"]["mmr"], 1147)
+
     def test_tracker_only_enables_remote(self):
         r = RemoteMmr({"enabled": False, "url": ""}, Path("x"), lambda *a: None,
                       tracker={"enabled": True, "api_key": "k"})
