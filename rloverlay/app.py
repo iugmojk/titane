@@ -31,6 +31,7 @@ from .statsapi import StatsApiClient
 from .store import Store
 from .settings import SettingsWindow
 from .stats import build_stats
+from .webserver import StatsServer
 from .winutil import game_focused, key_down
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -40,18 +41,18 @@ ICON_PATH = Path(__file__).resolve().parent / "assets" / "rloverlay.ico"
 PROJECT_RANKS_DIR = Path(__file__).resolve().parent.parent / "ranks"
 
 
-def load_rank_icons(*folders: Path) -> dict[str, str]:
+def find_rank_icons(*folders: Path) -> dict[str, Path]:
     """Logos de rang fournis par l'utilisateur : <dossier>/0.png … 22.png (0 = non classé, 22 = SSL).
     Cherchés dans %APPDATA%\\RLOverlay\\ranks puis dans <projet>\\ranks (exclu de git : images de Psyonix).
     Sans eux, l'overlay dessine ses propres badges."""
     folders[0].mkdir(parents=True, exist_ok=True)
-    icons: dict[str, str] = {}
+    icons: dict[str, Path] = {}
     for tier in range(23):
         for folder in folders:
             f = next((folder / f"{tier}.{ext}" for ext in ("png", "webp", "svg", "jpg")
                       if (folder / f"{tier}.{ext}").exists()), None)
             if f is not None:
-                icons[str(tier)] = QUrl.fromLocalFile(str(f)).toString()
+                icons[str(tier)] = f
                 break
     return icons
 
@@ -138,7 +139,8 @@ class App:
         ddir = config_mod.data_dir()
         self.store = Store(ddir / "history.db")
         self.ranks = RankTable.load(ddir / "ranks.json")
-        self.rank_icons = load_rank_icons(ddir / "ranks", PROJECT_RANKS_DIR)
+        self.rank_icon_files = find_rank_icons(ddir / "ranks", PROJECT_RANKS_DIR)
+        self.rank_icons = {t: QUrl.fromLocalFile(str(f)).toString() for t, f in self.rank_icon_files.items()}
 
         self.ddir = ddir
         self.remote = None
@@ -159,6 +161,7 @@ class App:
         self.tracker = BindingTracker()
         self.settings_win: SettingsWindow | None = None
         self.stats_win: StatsWindow | None = None
+        self.stats_server = StatsServer(int(self.cfg.get("stats_port", 8791)), self._stats_data, self.rank_icon_files)
         self._demo: tuple[str, dict, float] | None = None  # aperçu demandé par les paramètres
         self._base: dict | None = None
         self._last_push: dict | None = None
@@ -179,6 +182,7 @@ class App:
         if self.tailer:
             self.tailer.start()
         self.stats.start()
+        self.stats_server.start()
         if self.remote:
             self.remote.start()
         if self.args.settings:
@@ -247,6 +251,7 @@ class App:
 
     def stop(self) -> None:
         self.stats.stop()
+        self.stats_server.stop()
         if self.tailer:
             self.tailer.stop()
         if self.remote:
@@ -263,6 +268,9 @@ class App:
         act_stats = QAction("Statistiques…")
         act_stats.triggered.connect(self.open_stats)
         menu.addAction(act_stats)
+        act_stats_web = QAction("Statistiques dans le navigateur")
+        act_stats_web.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(self.stats_server.url)))
+        menu.addAction(act_stats_web)
         act_reset = QAction("Réinitialiser les stats de session")
         act_reset.triggered.connect(self.engine.reset_session)
         menu.addAction(act_reset)
@@ -287,7 +295,7 @@ class App:
         menu.addAction(act_cfg)
         menu.addSeparator()
         menu.addAction(act_quit)
-        self._actions = [act_settings, act_stats, act_reset, act_data, act_cfg, act_quit]  # garder des références
+        self._actions = [act_settings, act_stats, act_stats_web, act_reset, act_data, act_cfg, act_quit]  # garder des références
         self.tray.setContextMenu(menu)
         self.tray.show()
         if not self.log_path:

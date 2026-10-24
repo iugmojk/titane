@@ -55,6 +55,8 @@ DEFAULTS: dict = {
     # API de stats officielle de Rocket League (activée via TAStatsAPI.ini)
     "statsapi_host": "127.0.0.1",
     "statsapi_port": 49123,
+    # Panneau de statistiques dans le navigateur : http://127.0.0.1:<port>/ (ce PC seulement)
+    "stats_port": 8791,
     # Laisser vide = détection automatique de Documents\My Games\Rocket League\TAGame\Logs\Launch.log
     "launch_log_path": "",
     # Compter aussi les parties casual dans les victoires / défaites / séries

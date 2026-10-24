@@ -23,6 +23,9 @@ touche ou un bouton de manette, historique.
    (courbe de MMR avec les seuils de rang, peak, jours joués façon GitHub, séries, habitudes,
    joueurs les plus croisés, détail d'une journée). Le peak ne compte que les MMR réels ou saisis à
    la main (marqués ≈), jamais une estimation de l'overlay.
+   **Statistiques dans le navigateur** ouvre le même panneau sur `http://127.0.0.1:8791/`
+   (port réglable : `stats_port` dans la configuration), relu à chaque retour sur l'onglet.
+   Il n'écoute que ce PC : aucun autre appareil ni site ne peut le lire.
 
 Pour ajouter **RLOverlay** au menu Démarrer :
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-start-menu.ps1`.
