@@ -3,6 +3,7 @@
 On n'y prend que :
 - le compte connecté (pseudo + ID Epic/Steam),
 - le MMR interne (mu) et le mode à chaque lancement de recherche,
+- en groupe, la recherche lancée par un coéquipier et le mode de la partie rejointe,
 - la fin des parties classées.
 
 Le log contient aussi des jetons de connexion : on ne les lit pas, on ne les stocke jamais.
@@ -28,6 +29,10 @@ RE_TIER = re.compile(r"Matchmaking: PartyLeaderTier=\((\d+)\)")
 RE_START_MM = re.compile(r"Matchmaking: StartMatchmaking at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*? for playlists ([\d,]+)")
 RE_PARTY = re.compile(r"Party\.GetOrderedPartyMemberIDs\(\)\.Length=\((\d+)\)")
 RE_RANKED_DONE = re.compile(r"Party: Ranked Game Finished")
+# Écrite seulement quand un autre membre du groupe lance la recherche (rien chez soi en solo)
+RE_SEARCH_BY_OTHER = re.compile(r"Party: HandleSearchStatus StatusMessage\.SearchState=\(Searching\)")
+# Écrite chez chaque joueur au moment de rejoindre la partie, chef de groupe ou non
+RE_JOIN = re.compile(r"Online: TryToPlayOnlineWithAntiCheat .*?PlaylistId=\((\d+)\)")
 
 PLATFORM_MAP = {
     "epic": "epic",
@@ -61,7 +66,7 @@ def normalize_primary_id(primary_id: str | None) -> str | None:
 
 @dataclass
 class LogEvent:
-    kind: str  # "account" | "mmr" | "ranked_finished" | "new_file"
+    kind: str  # "account" | "mmr" | "party_search" | "join" | "ranked_finished" | "new_file"
     data: dict = field(default_factory=dict)
 
 
@@ -119,6 +124,14 @@ class LogParser:
                 self._pending["party_size"] = int(m.group(1))
                 out.extend(self._flush())
                 return out
+
+        if RE_SEARCH_BY_OTHER.search(body):
+            out.append(LogEvent("party_search"))
+            return out
+        m = RE_JOIN.search(body)
+        if m:
+            out.append(LogEvent("join", {"playlist": int(m.group(1))}))
+            return out
 
         if RE_RANKED_DONE.search(body):
             out.append(LogEvent("ranked_finished"))

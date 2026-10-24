@@ -61,6 +61,18 @@ class TestLog(unittest.TestCase):
         self.assertEqual(len(evs), 1)
         self.assertIsNone(evs[0].data["party_size"])
 
+    def test_search_by_teammate_and_joined_playlist(self):
+        # Lignes réelles (identifiants retirés) : un coéquipier mène le groupe, rien n'est écrit sur le MMR
+        txt = """[3697.42] Party: Ranked Game Finished, Clear party member server
+[3699.93] Party: HandleSearchStatus StatusMessage.SearchState=(Searching) StatusMessage.bIsSearching=(True)
+[3703.98] Party: HandleSearchStatus StatusMessage.SearchState=(Joining) StatusMessage.bIsSearching=(True)
+[3703.57] Online: TryToPlayOnlineWithAntiCheat ControllerID=(-1) PlaylistId=(11)
+[3712.84] Party: HandleSearchStatus StatusMessage.SearchState=(OnlineGameMatchmaking_X) StatusMessage.bIsSearching=(False)
+"""
+        evs = parse_all(txt)
+        self.assertEqual([e.kind for e in evs], ["ranked_finished", "party_search", "join"])
+        self.assertEqual(evs[2].data, {"playlist": 11})
+
     def test_primary_id(self):
         self.assertEqual(normalize_primary_id(ME), ME_ID)
         self.assertEqual(normalize_primary_id("Steam|7656119|0"), "steam:7656119")
@@ -421,6 +433,45 @@ class TestEngine(unittest.TestCase):
         self.e.on_remote_result({ME_ID: {"2v2": {"mmr": 1110}}}, None)
         self.assertTrue(self.e.last_finished["exact"])
         self.assertEqual(self.e.mmr[11]["mmr"], 1110)
+
+    def test_teammate_search_asks_own_mmr_once_and_join_gives_the_playlist(self):
+        calls = []
+
+        class Remote:
+            enabled = True
+
+            def request(self, ids, force=False, names=None):
+                calls.append((ids, force))
+
+        self.e.remote = Remote()
+        self.e.on_log_event(LogEvent("party_search"), True)  # relecture du log au lancement : rien
+        self.assertEqual(calls, [])
+        for _ in range(3):  # le jeu écrit la ligne plusieurs fois par recherche
+            self.e.on_log_event(LogEvent("party_search"), False)
+        self.assertEqual(calls, [([ME_ID], True)])
+        self.e.on_log_event(LogEvent("join", {"playlist": 11}), False)
+        self.e.on_stats_event("UpdateState", upd("G1", ROSTER))  # sans PlaylistId dans l'état
+        self.assertEqual(self.e.match["playlist"], 11)
+        self.assertTrue(self.e.match["ranked"])
+
+    def test_join_keeps_the_leaders_own_search(self):
+        self.queue(50)
+        at = self.e.queued["at"]
+        self.e.on_log_event(LogEvent("join", {"playlist": 11}), False)
+        self.assertEqual(self.e.queued["at"], at)
+
+    def test_party_leader_search_also_asks_own_mmr(self):
+        calls = []
+
+        class Remote:
+            enabled = True
+
+            def request(self, ids, force=False, names=None):
+                calls.append((ids, force))
+
+        self.e.remote = Remote()
+        self.queue(55, party=2)
+        self.assertEqual(calls, [([ME_ID], True)])
 
     def test_new_match_server_value_does_not_correct_previous_match(self):
         self.queue(50)

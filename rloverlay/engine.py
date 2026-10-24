@@ -15,6 +15,7 @@ from .store import Store
 QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
 REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemander son propre MMR
 REMOTE_SELF_RETRY_SEC = 20  # la source n'a pas encore la nouvelle valeur : un seul nouvel essai
+OWN_REFRESH_MIN_SEC = 120   # en groupe, ton MMR redemandé au plus une fois par recherche
 LEAVE_GRACE_SEC = 2        # laisse arriver MatchEnded après la sortie du serveur
 MAX_REMOTE_MATCH_DELTA = 40  # au-delà, impossible d'attribuer la valeur serveur à une seule partie
 REMOTE_ROSTER_RETRY_SEC = 30
@@ -49,6 +50,7 @@ class Engine:
         self._pending_exact: list[dict] = []   # parties terminées qui attendent leur vrai MMR
         self._remote_self_at = 0.0
         self._remote_self_retried = False
+        self._own_refresh_at = 0.0
         self._derived: dict | None = None      # cache des stats tirées de la base
         self._finished_guids: list[str] = []
 
@@ -71,6 +73,10 @@ class Engine:
                 self._set_account(ev.data["id"], ev.data["name"])
             elif ev.kind == "mmr":
                 self._on_mmr(ev.data, replay)
+            elif ev.kind == "party_search" and not replay:
+                self._refresh_own_mmr()
+            elif ev.kind == "join" and not replay:
+                self._on_join(ev.data["playlist"])
             elif ev.kind == "new_file":
                 self.queued = None
 
@@ -90,6 +96,8 @@ class Engine:
             return
         if d.get("party_size") and d["party_size"] > 1:
             # En groupe, le log donne le MMR du chef / une moyenne : pas le tien.
+            if not replay:
+                self._refresh_own_mmr()
             self._touch()
             return
         mmr = float(mu_to_mmr(d["mu"]))
@@ -100,6 +108,23 @@ class Engine:
         if not replay:
             self._resolve_exact(pl, mmr, at)
         self._touch(derived=True)
+
+    def _on_join(self, pl: int) -> None:
+        """Partie rejointe : seule trace du mode quand un coéquipier a lancé la recherche."""
+        now = time.time()
+        if self.match and not self.match.get("ended"):
+            return
+        q = self.queued
+        if q is None or q["playlist"] != pl or now - q["at"] >= QUEUE_WINDOW_SEC:
+            self.queued = {"playlist": pl, "at": now}
+
+    def _refresh_own_mmr(self) -> None:
+        """En groupe, le log ne donne pas ton MMR : on le redemande dès la recherche."""
+        now = time.time()
+        if self.remote is None or not self.account or now - self._own_refresh_at < OWN_REFRESH_MIN_SEC:
+            return
+        self._own_refresh_at = now
+        self.remote.request([self.account["id"]], force=True, names={self.account["id"]: self.account["name"]})
 
     def _resolve_exact(self, pl: int, mmr: float, at: float) -> None:
         """Le vrai MMR après un match n'apparaît qu'à la recherche suivante : on corrige l'estimation."""
