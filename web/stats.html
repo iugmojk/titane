@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statistiques RLOverlay</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  :root {
+    --bg: #0a0d17;
+    --card: #121726;
+    --card-2: #171d30;
+    --line: rgba(255, 255, 255, 0.08);
+    --text: #eef2ff;
+    --muted: #94a0bf;
+    --faint: #5d6886;
+    --win: #34d399;
+    --loss: #f87171;
+    --accent: #7c9cff;
+    --heat-0: rgba(255, 255, 255, 0.05);
+    --heat-1: #1f3d6b; --heat-2: #2f62b0; --heat-3: #4f8dff; --heat-4: #9cc0ff;
+    --num: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+    --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); }
+  body { background: radial-gradient(1200px 500px at 15% -10%, #18213d 0%, transparent 60%), var(--bg);
+         color: var(--text); font: 14px/1.45 var(--ui); -webkit-font-smoothing: antialiased; min-height: 100vh; }
+  main { max-width: 1180px; margin: 0 auto; padding: 22px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { font: 700 26px/1.1 var(--num); letter-spacing: .01em; }
+  h2 { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+  .w { color: var(--win); } .l { color: var(--loss); }
+  .up { color: var(--win); } .down { color: var(--loss); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .12em; color: var(--accent); }
+  #who { color: var(--muted); margin-top: 4px; }
+  .filters { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 4px; background: rgba(255,255,255,.04); border: 1px solid var(--line);
+         border-radius: 10px; padding: 3px; }
+  .seg button { background: none; border: 0; border-radius: 7px; padding: 5px 11px; font-size: 12.5px; font-weight: 600;
+                color: var(--muted); }
+  .seg button:hover { color: var(--text); background: rgba(255,255,255,.05); }
+  .seg button.on { background: var(--accent); color: #0b1020; }
+
+  .card { background: linear-gradient(180deg, var(--card-2), var(--card)); border: 1px solid var(--line);
+          border-radius: 14px; padding: 16px 18px; min-width: 0; }
+  .card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card > header .sub { font-size: 12px; color: var(--faint); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .empty { color: var(--faint); font-size: 13px; padding: 10px 0; }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .kpi { display: flex; flex-direction: column; gap: 3px; min-height: 108px; }
+  .kpi .lbl { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .kpi .val { font: 700 28px/1.1 var(--num); display: flex; align-items: center; gap: 9px; margin-top: 4px; }
+  .kpi .val small { font-size: 15px; font-weight: 600; color: var(--muted); }
+  .kpi .sub { font-size: 12px; color: var(--muted); }
+  .kpi .bar { height: 5px; border-radius: 3px; background: rgba(248,113,113,.55); overflow: hidden; margin-top: 6px; }
+  .kpi .bar i { display: block; height: 100%; background: var(--win); }
+  .approx { color: var(--muted); font-weight: 600; margin-right: 1px; }
+
+  #curve { position: relative; height: 260px; }
+  #curve svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  #curve .tip { position: absolute; pointer-events: none; background: #0b1020; border: 1px solid var(--line);
+                border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%);
+                display: none; z-index: 2; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--faint); align-items: center; }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--accent); vertical-align: middle; margin-right: 5px; }
+  .legend i.dash { border-top-style: dashed; }
+
+  .heat-wrap { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+  #heat { --cell: 11px; }
+  .heat-days { display: grid; grid-template-rows: 14px repeat(7, var(--cell)); gap: 3px; font-size: 10px; color: var(--faint); }
+  .heat-days b { font-weight: 500; line-height: var(--cell); }
+  .heat-months { display: grid; gap: 3px; height: 14px; font-size: 10px; color: var(--faint); }
+  .heat-months span { white-space: nowrap; }
+  .heat { display: grid; grid-template-rows: repeat(7, var(--cell)); gap: 3px; }
+  .heat button { width: var(--cell); height: var(--cell); border: 0; border-radius: 2.5px; background: var(--heat-0); padding: 0; }
+  .heat button[data-l="1"] { background: var(--heat-1); } .heat button[data-l="2"] { background: var(--heat-2); }
+  .heat button[data-l="3"] { background: var(--heat-3); } .heat button[data-l="4"] { background: var(--heat-4); }
+  .heat button.sel { outline: 2px solid #fff; outline-offset: 1px; }
+  .heat button.today { box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); }
+  .heat-legend { display: flex; align-items: center; gap: 3px; justify-content: flex-end; font-size: 11px; color: var(--faint); margin-top: 8px; }
+  .heat-legend i { width: 11px; height: 11px; border-radius: 2.5px; display: inline-block; }
+
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .tile { background: rgba(255,255,255,.035); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .tile strong { display: block; font: 700 20px/1.2 var(--num); }
+  .tile span { display: block; font-size: 12px; color: var(--muted); }
+  .tile small { display: block; font-size: 11px; color: var(--faint); margin-top: 2px; }
+
+  .rows { display: flex; flex-direction: column; gap: 6px; }
+  .mode-row { display: grid; grid-template-columns: 130px 1fr 92px; gap: 12px; align-items: center; background: none; border: 0;
+              text-align: left; padding: 5px 6px; border-radius: 8px; }
+  .mode-row:hover { background: rgba(255,255,255,.04); }
+  .mode-row.on { background: rgba(124,156,255,.12); }
+  .mode-row .track { height: 8px; border-radius: 4px; background: rgba(255,255,255,.05); overflow: hidden; }
+  .mode-row .track i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+  .mode-row .rt { text-align: right; font-size: 12px; color: var(--muted); }
+
+  .people { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .people h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+  .person { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .person:last-child { border-bottom: 0; }
+  .person .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .pf { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint);
+        margin-right: 6px; padding: 0 3px; border: 1px solid var(--line); border-radius: 3px; vertical-align: 1px; }
+
+  .match { display: grid; grid-template-columns: 52px 120px 34px 76px 1fr 70px; gap: 10px; align-items: center;
+           padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .match:last-child { border-bottom: 0; }
+  .res { font: 700 12px/1 var(--num); padding: 4px 0; border-radius: 5px; text-align: center; }
+  .res.W { background: rgba(52,211,153,.15); color: var(--win); }
+  .res.L, .res.A { background: rgba(248,113,113,.14); color: var(--loss); }
+  .match .dl { text-align: right; font-family: var(--num); font-weight: 700; }
+
+  footer { font-size: 12px; color: var(--faint); text-align: center; }
+
+  @media (max-width: 980px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid2, .people { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .filters { align-items: flex-start; }
+  }
+  @media (max-width: 560px) {
+    main { padding: 16px; }
+    .match { grid-template-columns: 44px 1fr 30px 64px 56px; }
+    .match .mmr { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div><div class="eyebrow">RLOVERLAY · STATISTIQUES</div><h1>Ton historique</h1><div id="who">Chargement…</div></div>
+    <div class="filters"><div class="seg" id="modes"></div><div class="seg" id="periods"></div></div>
+  </div>
+  <section class="kpis" id="kpis"></section>
+  <section class="card">
+    <header><h2 id="curve-title">Évolution du MMR</h2>
+      <div class="legend"><span><i></i>MMR réel</span><span><i class="dash"></i>saisi à la main</span><span class="sub" id="curve-sub"></span></div></header>
+    <div id="curve"></div>
+  </section>
+  <section class="card">
+    <header><h2>Jours joués</h2><span class="sub" id="heat-sub"></span></header>
+    <div id="heat"></div>
+    <div class="tiles" id="streaks"></div>
+  </section>
+  <div class="grid2">
+    <section class="card"><header><h2>Habitudes</h2><span class="sub" id="pat-sub"></span></header><div class="tiles" id="patterns" style="margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))"></div></section>
+    <section class="card"><header><h2>Par mode</h2><span class="sub" id="modes-sub"></span></header><div class="rows" id="mode-rows"></div></section>
+  </div>
+  <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub">tous modes, depuis le début</span></header><div class="people" id="people"></div></section>
+  <section class="card"><header><h2 id="day-title">Journée</h2><span class="sub" id="day-sub"></span></header><div id="day"></div></section>
+  <footer id="foot"></footer>
+</main>
+<script src="common.js"></script>
+<script>
+"use strict";
+/* Panneau de statistiques. Python envoie tout l'historique (window.rlStats) ; les filtres se font ici. */
+
+const PERIODS = [[7, "7 j"], [30, "30 j"], [90, "90 j"], [0, "Tout"]];
+const DIVISION_STARTS = [0, 0.16, 0.43, 0.72], DIVISIONS = ["I", "II", "III", "IV"];
+const DAY = 86400;
+let S = null;                       // données reçues
+const ui = { mode: null, period: 30, day: null };
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const keyOf = (date) => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+const dateOf = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+const dayLabel = (key, opts = { day: "numeric", month: "short" }) => dateOf(key).toLocaleDateString("fr-FR", opts).replace(".", "");
+const longDay = (key) => { const s = dateOf(key).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }); return s[0].toUpperCase() + s.slice(1); };
+const hhmm = (ts) => { const d = new Date(ts * 1000); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+const duration = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad2(m % 60)}`; };
+const mmrText = (v, approx) => v == null ? "—" : `${approx ? '<span class="approx">≈</span>' : ""}${fmt(v)}`;
+const isLoss = (m) => m.res === "L" || m.res === "A";
+const rankText = (r) => r ? `${esc(r.name)}${r.division ? " · div " + r.division : ""}` : "";
+
+function modeById(id) { return S.modes.find((m) => m.id === id) || null; }
+/* Mode dont on montre le MMR : celui choisi, sinon le mode classé le plus joué. */
+function mmrMode() {
+  if (ui.mode != null) return modeById(ui.mode);
+  return S.modes.find((m) => m.ranked) || S.modes[0] || null;
+}
+function periodStart() {
+  if (!ui.period) return -Infinity;
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ui.period + 1);
+  return d.getTime() / 1000;
+}
+const inMode = (m) => ui.mode == null || m.pl === ui.mode;
+function filtered() { const t0 = periodStart(); return S.matches.filter((m) => inMode(m) && m.at >= t0); }
+
+/* --------------------------------------------------------------------------- en-tête, filtres -- */
+function renderFilters() {
+  const modes = [[null, "Tous"], ...S.modes.map((m) => [m.id, m.name])];
+  $("modes").innerHTML = modes.map(([id, name]) => `<button data-mode="${id}" class="${ui.mode === id ? "on" : ""}">${esc(name)}</button>`).join("");
+  $("periods").innerHTML = PERIODS.map(([d, n]) => `<button data-period="${d}" class="${ui.period === d ? "on" : ""}">${n}</button>`).join("");
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode],[data-period],[data-day]");
+  if (!b) return;
+  if (b.dataset.mode !== undefined) { ui.mode = b.dataset.mode === "null" ? null : Number(b.dataset.mode); ui.day = null; }
+  if (b.dataset.period !== undefined) ui.period = Number(b.dataset.period);
+  if (b.dataset.day !== undefined) { ui.day = b.dataset.day; renderHeat(); renderDay(); $("day").scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+  render();
+});
+
+/* ------------------------------------------------------------------------------- chiffres clés -- */
+function mmrDelta(pts, t0) {
+  if (!pts.length) return null;
+  const before = pts.filter((p) => p[0] < t0);
+  const base = before.length ? before[before.length - 1] : pts[0];
+  return pts[pts.length - 1][1] - base[1];
+}
+function renderKpis() {
+  const F = filtered(), mm = mmrMode();
+  const wins = F.filter((m) => m.res === "W").length, losses = F.filter(isLoss).length;
+  const days = new Set(F.map((m) => m.d)).size;
+  const ranked = F.filter((m) => m.ranked).length;
+  // Période précédente de même durée, pour comparer le volume de jeu
+  let cmp = "";
+  if (ui.period) {
+    const t0 = periodStart(), prev = S.matches.filter((m) => inMode(m) && m.at >= t0 - ui.period * DAY && m.at < t0).length;
+    if (prev) { const pct = Math.round((F.length - prev) / prev * 100); cmp = `<span class="${pct > 0 ? "up" : pct < 0 ? "down" : ""}">${pct > 0 ? "+" : ""}${pct} %</span> vs ${ui.period} j d'avant`; }
+    else cmp = F.length ? "rien la période d'avant" : "";
+  }
+  const pct = wins + losses ? Math.round(wins / (wins + losses) * 100) : null;
+  const pts = mm ? (S.points[mm.id] || []) : [];
+  const d = mmrDelta(pts, periodStart());
+  const tag = ui.mode == null && mm ? ` <span class="faint">· ${esc(mm.name)}</span>` : "";
+  const cur = mm && mm.current, pk = mm && mm.peak;
+  $("kpis").innerHTML = `
+    <article class="card kpi"><span class="lbl">Parties</span><span class="val">${fmt(F.length)}</span>
+      <span class="sub">${ui.mode == null ? `dont ${fmt(ranked)} classées · ` : ""}${plural(days, "jour joué", "jours joués")}</span><span class="sub">${cmp}</span></article>
+    <article class="card kpi"><span class="lbl">Bilan</span><span class="val"><span class="w">${wins}V</span><small>·</small><span class="l">${losses}D</span></span>
+      <span class="sub">${pct == null ? "aucune partie" : `${pct} % de victoires`}</span>${pct == null ? "" : `<div class="bar"><i style="width:${pct}%"></i></div>`}</article>
+    <article class="card kpi"><span class="lbl">MMR actuel${tag}</span><span class="val">${cur ? badge(mm.rank, 30) : ""}${mmrText(cur && cur.mmr, cur && cur.approx)}</span>
+      <span class="sub">${cur ? rankText(mm.rank) || "pas de rang pour ce mode" : "pas encore de relevé"}</span></article>
+    <article class="card kpi"><span class="lbl">Peak${tag}</span><span class="val">${pk ? badge(mm.peak_rank, 30) : ""}${mmrText(pk && pk.mmr, pk && pk.approx)}</span>
+      <span class="sub">${pk ? `le ${dayLabel(keyOf(new Date(pk.at * 1000)), { day: "numeric", month: "long" })}${mm.peak_rank ? " · " + rankText(mm.peak_rank) : ""}` : "pas encore de relevé"}</span></article>
+    <article class="card kpi"><span class="lbl">MMR sur la période${tag}</span><span class="val ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d == null ? "—" : sign(d)}</span>
+      <span class="sub">${d == null ? "pas de relevé" : ui.period ? `sur ${ui.period} jours` : "depuis le premier relevé"}</span></article>`;
+}
+
+/* ------------------------------------------------------------------------------ courbe de MMR -- */
+function renderCurve() {
+  const mm = mmrMode(), box = $("curve");
+  $("curve-title").textContent = mm ? `Évolution du MMR · ${mm.name}` : "Évolution du MMR";
+  const all = mm ? (S.points[mm.id] || []) : [];
+  const t0 = periodStart();
+  const before = all.filter((p) => p[0] < t0);
+  const pts = [...(before.length ? [before[before.length - 1]] : []), ...all.filter((p) => p[0] >= t0)];
+  $("curve-sub").textContent = pts.length ? plural(pts.length, "relevé", "relevés") : "";
+  if (pts.length < 2) { box.innerHTML = `<div class="empty">Pas assez de relevés de MMR pour ce mode et cette période.</div>`; return; }
+
+  const W = Math.max(280, box.clientWidth), H = box.clientHeight, L = 46, R = 14, T = 14, B = 26;
+  const vals = pts.map((p) => p[1]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const padY = Math.max(15, (hi - lo) * 0.12); lo -= padY; hi += padY;
+  const x = (i) => L + (pts.length === 1 ? 0 : i / (pts.length - 1) * (W - L - R));
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let svg = "";
+  // Seuils de rang visibles
+  for (const t of (mm.thresholds || [])) {
+    if (t.mmr <= lo || t.mmr >= hi) continue;
+    const yy = y(t.mmr).toFixed(1);
+    svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="${FAMILY_COLOR(t.family)}" stroke-opacity=".45" stroke-dasharray="3 4"/>
+      <text x="${W - R}" y="${+yy - 5}" text-anchor="end" fill="${FAMILY_COLOR(t.family)}" font-size="11" font-weight="600">${esc(t.name)} · ${t.mmr}</text>`;
+  }
+  // Graduations verticales (MMR)
+  for (let k = 0; k <= 3; k++) {
+    const v = lo + (hi - lo) * k / 3, yy = y(v).toFixed(1);
+    svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="rgba(255,255,255,.05)"/><text x="${L - 8}" y="${+yy + 4}" text-anchor="end" fill="var(--faint)" font-size="11" class="num">${fmt(v)}</text>`;
+  }
+  // Changements de jour
+  let lastDay = "", lastX = -99;
+  pts.forEach((p, i) => {
+    const k = keyOf(new Date(p[0] * 1000));
+    if (k !== lastDay) {
+      const xx = x(i);
+      if (i > 0) svg += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,.05)"/>`;
+      if (xx - lastX > 46) { svg += `<text x="${xx.toFixed(1)}" y="${H - 8}" fill="var(--faint)" font-size="11" text-anchor="${i ? "middle" : "start"}">${dayLabel(k)}</text>`; lastX = xx; }
+      lastDay = k;
+    }
+  });
+  // Tracé : plein entre deux valeurs réelles, pointillé quand une extrémité est saisie à la main
+  let area = `M${x(0)} ${H - B}`;
+  pts.forEach((p, i) => { area += ` L${x(i).toFixed(1)} ${y(p[1]).toFixed(1)}`; });
+  area += ` L${x(pts.length - 1)} ${H - B} Z`;
+  svg += `<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs><path d="${area}" fill="url(#fill)"/>`;
+  for (let i = 1; i < pts.length; i++) {
+    const dash = pts[i][2] || pts[i - 1][2];
+    svg += `<line x1="${x(i - 1).toFixed(1)}" y1="${y(pts[i - 1][1]).toFixed(1)}" x2="${x(i).toFixed(1)}" y2="${y(pts[i][1]).toFixed(1)}" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"${dash ? ' stroke-dasharray="4 4"' : ""}/>`;
+  }
+  pts.forEach((p, i) => { if (p[2]) svg += `<circle cx="${x(i).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="3.2" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6"/>`; });
+  // Plus haut point affiché
+  const top = vals.indexOf(Math.max(...vals)), isPeak = mm.peak && Math.max(...vals) >= mm.peak.mmr;
+  svg += `<circle cx="${x(top).toFixed(1)}" cy="${y(vals[top]).toFixed(1)}" r="4.5" fill="#ffd166"/>
+    <text x="${x(top).toFixed(1)}" y="${(y(vals[top]) - 10).toFixed(1)}" text-anchor="middle" fill="#ffd166" font-size="11" font-weight="700">${isPeak ? "Peak" : "Max"} ${pts[top][2] ? "≈" : ""}${fmt(vals[top])}</text>`;
+  const last = pts.length - 1;
+  svg += `<circle cx="${x(last).toFixed(1)}" cy="${y(vals[last]).toFixed(1)}" r="4" fill="var(--accent)"/>`;
+  svg += `<line id="cursor" y1="${T}" y2="${H - B}" stroke="rgba(255,255,255,.25)" visibility="hidden"/><circle id="dot" r="4.5" fill="#fff" visibility="hidden"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${svg}</svg><div class="tip"></div>`;
+  const el = box.querySelector("svg"), tip = box.querySelector(".tip"), cur = box.querySelector("#cursor"), dot = box.querySelector("#dot");
+  el.onmousemove = (e) => {
+    const r = el.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(last, Math.round((px - L) / (W - L - R) * last)));
+    const p = pts[i], xx = x(i), yy = y(p[1]);
+    cur.setAttribute("x1", xx); cur.setAttribute("x2", xx); cur.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", xx); dot.setAttribute("cy", yy); dot.setAttribute("visibility", "visible");
+    const delta = i ? p[1] - pts[i - 1][1] : null;
+    tip.innerHTML = `<b class="num">${p[2] ? "≈" : ""}${fmt(p[1])}</b>${delta ? ` <span class="${delta > 0 ? "up" : "down"}">${sign(delta)}</span>` : ""}<br><span class="muted">${dayLabel(keyOf(new Date(p[0] * 1000)))} · ${hhmm(p[0])}${p[2] ? " · saisi à la main" : ""}</span>`;
+    tip.style.display = "block"; tip.style.left = `${xx / W * r.width}px`; tip.style.top = `${yy / H * r.height}px`;
+  };
+  el.onmouseleave = () => { tip.style.display = "none"; cur.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); };
+}
+
+/* ------------------------------------------------------------------- jours joués, à la GitHub -- */
+function dayTable() {
+  const by = new Map();
+  for (const m of S.matches) {
+    if (!inMode(m)) continue;
+    const e = by.get(m.d) || { games: 0, wins: 0, losses: 0, delta: 0, hasDelta: false };
+    e.games++; if (m.res === "W") e.wins++; if (isLoss(m)) e.losses++;
+    if (m.ranked && m.before != null && m.after != null) { e.delta += m.after - m.before; e.hasDelta = true; }
+    by.set(m.d, e);
+  }
+  return by;
+}
+function lastDays(n) {
+  const out = [], d = new Date(); d.setHours(0, 0, 0, 0);
+  for (let i = n - 1; i >= 0; i--) { const x = new Date(d); x.setDate(d.getDate() - i); out.push(keyOf(x)); }
+  return out;
+}
+function renderHeat() {
+  const by = dayTable(), today = keyOf(new Date());
+  const first = new Date(); first.setHours(0, 0, 0, 0); first.setDate(first.getDate() - 364);
+  first.setDate(first.getDate() - ((first.getDay() + 6) % 7));  // commence un lundi
+  const keys = []; for (const d = new Date(first); keyOf(d) <= today; d.setDate(d.getDate() + 1)) keys.push(keyOf(d));
+  const peak = Math.max(1, ...keys.map((k) => (by.get(k) || {}).games || 0));
+  const cols = Math.ceil(keys.length / 7);
+  // Cases aussi grandes que la largeur le permet (défilement horizontal en dessous de 10 px)
+  const cell = Math.max(10, Math.min(16, Math.floor(($("heat").clientWidth - 34) / cols) - 3));
+  $("heat").style.setProperty("--cell", `${cell}px`);
+  let cells = "", months = "", lastMonth = -1;
+  keys.forEach((k, i) => {
+    const col = Math.floor(i / 7) + 1, row = (i % 7) + 1, date = dateOf(k), e = by.get(k);
+    if (date.getMonth() !== lastMonth && row === 1) { months += `<span style="grid-column:${col}">${date.toLocaleDateString("fr-FR", { month: "short" }).replace(".", "")}</span>`; lastMonth = date.getMonth(); }
+    const lvl = e ? Math.max(1, Math.ceil(e.games / peak * 4)) : 0;
+    const tip = `${dayLabel(k, { weekday: "short", day: "numeric", month: "short" })} · ${e ? `${plural(e.games, "partie", "parties")} · ${e.wins}V ${e.losses}D${e.hasDelta && e.delta ? ` · ${sign(e.delta)} MMR` : ""}` : "aucune partie"}`;
+    cells += `<button data-day="${k}" data-l="${lvl}" class="${k === ui.day ? "sel" : ""}${k === today ? " today" : ""}" title="${esc(tip)}" aria-label="${esc(tip)}" style="grid-column:${col};grid-row:${row}"${k > today ? " disabled" : ""}></button>`;
+  });
+  $("heat").innerHTML = `<div class="heat-wrap"><div class="heat-days"><b></b>${["Lun", "", "Mer", "", "Ven", "", "Dim"].map((d) => `<b>${d}</b>`).join("")}</div>
+    <div><div class="heat-months" style="grid-template-columns:repeat(${cols},var(--cell))">${months}</div><div class="heat" style="grid-template-columns:repeat(${cols},var(--cell))">${cells}</div></div></div>
+    <div class="heat-legend">Moins <i style="background:var(--heat-0)"></i><i style="background:var(--heat-1)"></i><i style="background:var(--heat-2)"></i><i style="background:var(--heat-3)"></i><i style="background:var(--heat-4)"></i> Plus</div>`;
+  const wrap = $("heat").querySelector(".heat-wrap");
+  wrap.scrollLeft = wrap.scrollWidth;  // si ça déborde, on montre d'abord les jours récents
+  const year = lastDays(365).filter((k) => by.has(k));
+  $("heat-sub").textContent = `${plural(year.length, "jour joué", "jours joués")} sur 365 · clique un jour pour son détail`;
+}
+function renderStreaks() {
+  const by = dayTable(), days = lastDays(365), today = days[days.length - 1];
+  let best = 0, bestEnd = null, run = 0;
+  days.forEach((k) => { run = by.has(k) ? run + 1 : 0; if (run > best) { best = run; bestEnd = k; } });
+  // Série en cours : aujourd'hui compte, ou hier si tu n'as pas encore joué aujourd'hui
+  let cur = 0, i = days.length - 1;
+  if (!by.has(today)) i--;
+  while (i >= 0 && by.has(days[i])) { cur++; i--; }
+  const curStart = cur ? days[i + 1] : null;
+  const bestStart = best ? days[days.indexOf(bestEnd) - best + 1] : null;
+  // Victoires d'affilée (les abandons cassent la série)
+  const ms = S.matches.filter(inMode);
+  let wBest = 0, w = 0; for (const m of ms) { w = m.res === "W" ? w + 1 : 0; wBest = Math.max(wBest, w); }
+  let now = 0, kind = null; for (let j = ms.length - 1; j >= 0; j--) { const r = ms[j].res === "W" ? "W" : "L"; if (kind && r !== kind) break; kind = r; now++; }
+  const span = (a, b) => a === b ? `le ${dayLabel(a)}` : `du ${dayLabel(a)} au ${dayLabel(b)}`;
+  $("streaks").innerHTML = `
+    <div class="tile"><strong>${plural(cur, "jour", "jours")}</strong><span>série en cours</span><small>${cur ? `depuis le ${dayLabel(curStart)}${by.has(today) ? "" : " · pas encore joué aujourd'hui"}` : "pas joué hier ni aujourd'hui"}</small></div>
+    <div class="tile"><strong>${plural(best, "jour", "jours")}</strong><span>meilleure série sur 365 jours</span><small>${best ? span(bestStart, bestEnd) : "aucun jour joué"}</small></div>
+    <div class="tile"><strong>${wBest}</strong><span>victoires d'affilée au mieux</span><small>tout l'historique${ui.mode == null ? ", tous modes" : ""}</small></div>
+    <div class="tile"><strong class="${kind === "W" ? "w" : kind ? "l" : ""}">${now ? `${now}${kind === "W" ? "V" : "D"}` : "—"}</strong><span>série actuelle</span><small>${now ? (kind === "W" ? "victoires de suite" : "défaites de suite") : "aucune partie"}</small></div>`;
+}
+
+/* ------------------------------------------------------------------------- habitudes, par mode -- */
+function renderPatterns() {
+  const F = filtered();
+  $("pat-sub").textContent = ui.period ? `${ui.period} derniers jours` : "tout l'historique";
+  if (!F.length) { $("patterns").innerHTML = `<div class="empty">Aucune partie sur cette période.</div>`; return; }
+  const hours = new Array(24).fill(0); F.forEach((m) => hours[new Date((m.start || m.at) * 1000).getHours()]++);
+  const usual = hours.indexOf(Math.max(...hours));
+  const days = new Map(); F.forEach((m) => days.set(m.d, (days.get(m.d) || 0) + 1));
+  // Session : parties séparées de moins de 45 min
+  let best = null, s = null;
+  for (const m of F) {
+    const start = m.start || m.at;
+    if (!s || start - s.end > 45 * 60) s = { start, end: m.at, n: 0 };
+    s.end = m.at; s.n++;
+    if (!best || s.n > best.n || (s.n === best.n && s.end - s.start > best.end - best.start)) best = { ...s };
+  }
+  const deltas = new Map();
+  F.forEach((m) => { if (m.ranked && m.before != null && m.after != null) deltas.set(m.d, (deltas.get(m.d) || 0) + m.after - m.before); });
+  let bestDay = null; deltas.forEach((v, k) => { if (!bestDay || v > bestDay[1]) bestDay = [k, v]; });
+  const total = F.reduce((t, m) => t + Math.max(0, m.at - (m.start || m.at)), 0);
+  const ot = F.filter((m) => m.ot), otW = ot.filter((m) => m.res === "W").length;
+  $("patterns").innerHTML = `
+    <div class="tile"><strong>${pad2(usual)} h</strong><span>heure habituelle</span><small>${plural(hours[usual], "partie lancée", "parties lancées")} dans ce créneau</small></div>
+    <div class="tile"><strong>${(F.length / days.size).toLocaleString("fr-FR", { maximumFractionDigits: 1 })}</strong><span>parties par jour joué</span><small>${plural(days.size, "jour", "jours")} avec au moins une partie</small></div>
+    <div class="tile"><strong>${plural(best.n, "partie", "parties")}</strong><span>plus longue session</span><small>${duration(best.end - best.start)} · ${dayLabel(keyOf(new Date(best.start * 1000)))}</small></div>
+    <div class="tile"><strong class="${bestDay && bestDay[1] > 0 ? "up" : ""}">${bestDay ? `${sign(bestDay[1])}` : "—"}</strong><span>meilleur jour en MMR classé</span><small>${bestDay ? longDay(bestDay[0]) : "aucune partie classée"}</small></div>
+    <div class="tile"><strong>${duration(total)}</strong><span>temps en partie</span><small>du coup d'envoi à la fin du match</small></div>
+    <div class="tile"><strong>${ot.length ? `${otW}V · ${ot.length - otW}D` : "—"}</strong><span>en prolongation</span><small>${plural(ot.length, "partie", "parties")} allée${ot.length > 1 ? "s" : ""} en prolongation</small></div>`;
+}
+function renderModeRows() {
+  const t0 = periodStart(), F = S.matches.filter((m) => m.at >= t0 && m.pl != null);
+  $("modes-sub").textContent = `${plural(F.length, "partie", "parties")} · clique un mode pour filtrer`;
+  const rows = S.modes.map((md) => {
+    const ms = F.filter((m) => m.pl === md.id), w = ms.filter((m) => m.res === "W").length, l = ms.filter(isLoss).length;
+    return { md, n: ms.length, w, l };
+  }).filter((r) => r.n).sort((a, b) => b.n - a.n);
+  if (!rows.length) { $("mode-rows").innerHTML = `<div class="empty">Aucune partie sur cette période.</div>`; return; }
+  const max = rows[0].n;
+  $("mode-rows").innerHTML = rows.map(({ md, n, w, l }) => `<button class="mode-row${ui.mode === md.id ? " on" : ""}" data-mode="${md.id}">
+      <span>${esc(md.name)}</span><span class="track"><i style="width:${n / max * 100}%"></i></span>
+      <span class="rt"><b class="num">${n}</b> · ${w + l ? Math.round(w / (w + l) * 100) : 0} %</span></button>`).join("");
+}
+function renderPeople() {
+  const col = (title, list) => `<div><h3>${title}</h3>${list.length ? list.map((p) => {
+    const l = p.games - p.wins;
+    return `<div class="person"><span class="nm">${platTag(p, "pf")}${esc(p.name)}</span>
+      <span class="num">${plural(p.games, "partie", "parties")} · <span class="w">${p.wins}V</span>-<span class="l">${l}D</span></span></div>`;
+  }).join("") : `<div class="empty">Personne croisé au moins deux fois.</div>`}</div>`;
+  $("people").innerHTML = col("Avec toi", S.players.mates) + col("Contre toi", S.players.opponents);
+}
+
+/* --------------------------------------------------------------------------- détail d'un jour -- */
+function renderDay() {
+  const ms = S.matches.filter(inMode);
+  if (!ui.day || !ms.some((m) => m.d === ui.day)) ui.day = ms.length ? ms[ms.length - 1].d : null;
+  if (!ui.day) { $("day-title").textContent = "Journée"; $("day-sub").textContent = ""; $("day").innerHTML = `<div class="empty">Aucune partie enregistrée.</div>`; return; }
+  const day = ms.filter((m) => m.d === ui.day);
+  const w = day.filter((m) => m.res === "W").length, l = day.filter(isLoss).length;
+  const dsum = day.reduce((t, m) => t + (m.ranked && m.before != null && m.after != null ? m.after - m.before : 0), 0);
+  $("day-title").textContent = longDay(ui.day);
+  $("day-sub").innerHTML = `${plural(day.length, "partie", "parties")} · <span class="w">${w}V</span> <span class="l">${l}D</span>${dsum ? ` · <span class="${dsum > 0 ? "up" : "down"}">${sign(dsum)} MMR classé</span>` : ""}`;
+  $("day").innerHTML = day.slice().reverse().map((m) => {
+    const md = modeById(m.pl), dl = m.before != null && m.after != null ? m.after - m.before : null;
+    const score = m.my != null ? `<span class="num">${m.my} – ${m.opp}</span>${m.ot ? ' <span class="faint">prol.</span>' : ""}` : "—";
+    const res = m.res === "A" ? "Ab." : m.res === "W" ? "V" : m.res === "L" ? "D" : "—";
+    return `<div class="match"><span class="num muted">${hhmm(m.at)}</span><span>${esc(md ? md.name : "Mode inconnu")}</span>
+      <span class="res ${m.res || ""}">${res}</span><span>${score}</span>
+      <span class="mmr muted num">${m.before != null ? `${fmt(m.before)} → ${m.exact ? "" : "≈"}${fmt(m.after)}` : ""}</span>
+      <span class="dl ${dl > 0 ? "up" : dl < 0 ? "down" : ""}">${dl == null ? "" : (m.exact ? "" : "≈") + sign(dl)}</span></div>`;
+  }).join("");
+}
+
+function render() {
+  if (!S) return;
+  renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
+  renderPatterns(); renderModeRows(); renderPeople(); renderDay();
+}
+
+window.rlStats = (data) => {
+  S = data;
+  if (data.rank_icons) RANK_ICONS = data.rank_icons;
+  if (ui.mode != null && !modeById(ui.mode)) ui.mode = null;
+  if (ui.mode == null && !window.__picked) {
+    const r = S.modes.find((m) => m.ranked);  // par défaut : le mode classé le plus joué
+    ui.mode = r ? r.id : null; window.__picked = true;
+  }
+  const first = S.matches.length ? S.matches[0].d : null;
+  $("who").textContent = S.account ? `${S.account.name} · ${plural(S.matches.length, "partie enregistrée", "parties enregistrées")}` : "Aucun compte détecté : lance Rocket League une fois.";
+  $("foot").textContent = `Historique local${first ? ` depuis le ${dayLabel(first, { day: "numeric", month: "long", year: "numeric" })}` : ""} · ≈ : valeur saisie à la main ou estimée par l'overlay · rien ne quitte ce PC`;
+  render();
+};
+let resizeTimer = 0;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (S) { renderCurve(); renderHeat(); } }, 120); });
+
+/* ------------------------------------------------------------------------------------- démo -- */
+/* stats.html?demo dans un navigateur : données inventées pour régler le design sans le jeu. */
+function demoData() {
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const T2 = [0, 175, 235, 295, 355, 415, 475, 535, 595, 655, 715, 775, 835, 915, 995, 1075, 1195, 1315, 1435, 1575, 1715, 1863];
+  const NAMES = ["Bronze I", "Bronze II", "Bronze III", "Argent I", "Argent II", "Argent III", "Or I", "Or II", "Or III", "Platine I", "Platine II", "Platine III",
+    "Diamant I", "Diamant II", "Diamant III", "Champion I", "Champion II", "Champion III", "Grand Champion I", "Grand Champion II", "Grand Champion III", "Supersonic Legend"];
+  const FAM = ["bronze", "silver", "gold", "platinum", "diamond", "champion", "gc"];
+  const fam = (t) => t === 22 ? "ssl" : FAM[Math.floor((t - 1) / 3)];
+  const rankOf = (v) => {
+    let t = 1; T2.forEach((m, i) => { if (v >= m) t = i + 1; });
+    const lo = T2[t - 1], hi = T2[t], div = hi ? DIVISION_STARTS.filter((f) => v >= lo + f * (hi - lo)).length - 1 : 0;
+    return { tier: t, name: NAMES[t - 1], family: fam(t), division: hi ? DIVISIONS[div] : null };
+  };
+  const MODES = { 11: ["2v2 classé", true, 1010], 2: ["2v2 casual", false, 1290], 10: ["1v1 classé", true, 760], 13: ["3v3 classé", true, 880], 28: ["Rumble classé", true, 700] };
+  const pick = () => { const r = rnd(); return r < .5 ? 11 : r < .7 ? 2 : r < .82 ? 13 : r < .92 ? 10 : 28; };
+  const mmr = Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v[2]]));
+  const matches = [], points = {};
+  for (let i = 160; i >= 0; i--) {
+    if (rnd() < (i > 60 ? .6 : .35)) continue;
+    const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - i); day.setHours(18 + Math.floor(rnd() * 4), Math.floor(rnd() * 60));
+    let t = day.getTime() / 1000;
+    for (let n = 1 + Math.floor(rnd() * 8); n > 0; n--) {
+      const pl = pick(), ranked = MODES[pl][1], start = t; t += 300 + rnd() * 240;
+      if (t > Date.now() / 1000) break;
+      const win = rnd() < (pl === 11 ? .56 : .5), d = Math.round(ranked ? 8 + rnd() * 4 : 5 + rnd() * 6);
+      const before = mmr[pl], after = before + (win ? d : -d), ot = rnd() < .12;
+      const my = win ? 2 + Math.floor(rnd() * 4) : Math.floor(rnd() * 3), opp = win ? Math.floor(rnd() * my) : my + 1 + Math.floor(rnd() * 2);
+      mmr[pl] = after;
+      const at = Math.round(t), exact = rnd() > .08;
+      matches.push({ at, d: keyOf(new Date(at * 1000)), start: Math.round(start), pl, ranked, res: rnd() < .02 ? "A" : win ? "W" : "L", my, opp, ot, before, after, exact });
+      (points[pl] = points[pl] || []).push([at + 40, after, exact ? 0 : 1]);
+      t += 40 + rnd() * 140;
+    }
+  }
+  const modes = Object.entries(MODES).map(([id, [name, ranked]]) => {
+    id = Number(id); const ms = matches.filter((m) => m.pl === id), pts = points[id] || [];
+    const last = pts[pts.length - 1], top = pts.reduce((a, p) => (!a || p[1] > a[1] ? p : a), null);
+    const r = (p) => p && id === 11 ? rankOf(p[1]) : null;
+    return { id, name, ranked, games: ms.length, wins: ms.filter((m) => m.res === "W").length, losses: ms.filter(isLoss).length,
+      current: last ? { mmr: last[1], at: last[0], approx: !!last[2] } : null, peak: top ? { mmr: top[1], at: top[0], approx: !!top[2] } : null,
+      rank: r(last), peak_rank: r(top),
+      thresholds: id === 11 ? T2.map((v, i) => ({ tier: i + 1, name: NAMES[i], family: fam(i + 1), mmr: v })) : null };
+  }).filter((m) => m.games).sort((a, b) => b.games - a.games);
+  return { account: { id: "epic:demo", name: "VtIrad" }, generated_at: Date.now() / 1000, today: keyOf(new Date()), modes, matches, points,
+    players: {
+      mates: [{ name: "Soo-Yun", platform: "psn", games: 24, wins: 15 }, { name: "Speedbatteur", platform: "xbox", games: 9, wins: 4 }, { name: "Kaiju", platform: "epic", games: 3, wins: 3 }],
+      opponents: [{ name: "BlueGoblinz", platform: "steam", games: 4, wins: 1 }, { name: "Mistral", platform: "epic", games: 2, wins: 2 }] } };
+}
+const params = new URLSearchParams(location.search);
+if (params.has("demo")) {
+  const d = demoData();
+  if (params.has("icons")) { d.rank_icons = {}; for (let t = 0; t <= 22; t++) d.rank_icons[String(t)] = `../ranks/${t}.webp`; }
+  window.rlStats(d);
+}
+</script>
+</body>
+</html>

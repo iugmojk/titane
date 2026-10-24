@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS mmr_snapshots (
     mmr         REAL NOT NULL,
     mu          REAL,
     tier        INTEGER,
-    source      TEXT NOT NULL,          -- 'log' | 'remote'
+    source      TEXT NOT NULL,          -- 'log' | 'remote' | 'manuel' (saisi à la main, approximatif)
     at          REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snap ON mmr_snapshots(account_id, playlist, at);
@@ -122,6 +122,11 @@ class Store:
                 "ON CONFLICT(id) DO UPDATE SET name = excluded.name, last_seen = excluded.last_seen",
                 (acc_id, name, time.time()),
             )
+
+    def last_account(self) -> dict | None:
+        with self.lock:
+            r = self.db.execute("SELECT id, name FROM accounts ORDER BY last_seen DESC LIMIT 1").fetchone()
+        return {"id": r["id"], "name": r["name"]} if r else None
 
     # --- MMR ---------------------------------------------------------------------------------
 
@@ -240,6 +245,42 @@ class Store:
                 break
             n += 1
         return first, n
+
+    # --- panneau de statistiques ---------------------------------------------------------------
+
+    def stats_rows(self, acc_id: str) -> tuple[list[dict], list[dict]]:
+        """Toutes les parties terminées et tous les points de MMR du compte, du plus ancien au plus récent."""
+        with self.lock:
+            matches = self.db.execute(
+                "SELECT id, playlist, ranked, started_at, ended_at, result, score_my, score_opp, overtime,"
+                " mmr_before, mmr_after, mmr_exact FROM matches WHERE account_id = ? AND ended_at IS NOT NULL"
+                " ORDER BY ended_at, id", (acc_id,)).fetchall()
+            points = self.db.execute(
+                "SELECT playlist, mmr, source, at FROM mmr_snapshots WHERE account_id = ? ORDER BY at, id",
+                (acc_id,)).fetchall()
+        return [dict(r) for r in matches], [dict(r) for r in points]
+
+    def frequent_players(self, acc_id: str, limit: int = 8, min_games: int = 2) -> dict[str, list[dict]]:
+        """Coéquipiers et adversaires les plus croisés, avec ton bilan (les abandons comptent en défaite)."""
+        q = ("SELECT mp.player_id AS pid, (mp.team = m.my_team) AS mate, COUNT(*) AS games,"
+             " SUM(m.result = 'W') AS wins, MAX(m.ended_at) AS last_at"
+             " FROM match_players mp JOIN matches m ON m.id = mp.match_id"
+             " WHERE m.account_id = ? AND mp.is_me = 0 AND mp.player_id IS NOT NULL"
+             " AND m.my_team IS NOT NULL AND m.result IS NOT NULL"
+             " GROUP BY mp.player_id, mate HAVING COUNT(*) >= ? ORDER BY games DESC, last_at DESC")
+        out: dict[str, list[dict]] = {"mates": [], "opponents": []}
+        with self.lock:
+            for r in self.db.execute(q, (acc_id, min_games)).fetchall():
+                side = out["mates" if r["mate"] else "opponents"]
+                if len(side) >= limit:
+                    continue
+                name = self.db.execute(
+                    "SELECT mp.name FROM match_players mp JOIN matches m ON m.id = mp.match_id"
+                    " WHERE mp.player_id = ? AND m.account_id = ? ORDER BY m.ended_at DESC LIMIT 1",
+                    (r["pid"], acc_id)).fetchone()["name"]
+                side.append({"name": name, "platform": r["pid"].split(":")[0], "games": r["games"],
+                             "wins": r["wins"] or 0, "last_at": r["last_at"]})
+        return out
 
     def encounters(self, my_id: str, player_ids: list[str], exclude_match_guid: str | None = None) -> dict[str, dict]:
         """Pour chaque joueur : combien de fois croisé, avec / contre toi, et ton bilan."""

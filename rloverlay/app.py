@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QIcon
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
@@ -30,6 +30,7 @@ from .remote_mmr import RemoteMmr
 from .statsapi import StatsApiClient
 from .store import Store
 from .settings import SettingsWindow
+from .stats import build_stats
 from .winutil import game_focused, key_down
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -101,6 +102,33 @@ class OverlayWindow(QWidget):
             self.pushed_once = True
 
 
+class StatsWindow(QWidget):
+    """Panneau de statistiques : web/stats.html rempli avec tout l'historique local, relu à chaque ouverture."""
+
+    def __init__(self, data):
+        super().__init__(None)
+        self.setWindowTitle(f"{APP_NAME} — Statistiques")
+        self.setWindowIcon(make_icon())
+        self.resize(1220, 900)
+        self.data = data
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.view = QWebEngineView(self)
+        self.view.page().setBackgroundColor(QColor("#0a0d17"))  # pas d'éclair blanc au chargement
+        lay.addWidget(self.view)
+        self.ready = False
+        self.view.loadFinished.connect(self._loaded)
+        self.view.load(QUrl.fromLocalFile(str(WEB_DIR / "stats.html")))
+
+    def _loaded(self, ok: bool) -> None:
+        self.ready = ok
+        self.refresh()
+
+    def refresh(self) -> None:
+        if self.ready:
+            self.view.page().runJavaScript(f"window.rlStats({json.dumps(self.data(), ensure_ascii=False)})")
+
+
 class App:
     def __init__(self, args: argparse.Namespace):
         self.args = args
@@ -130,6 +158,7 @@ class App:
         self.pads = Gamepads()
         self.tracker = BindingTracker()
         self.settings_win: SettingsWindow | None = None
+        self.stats_win: StatsWindow | None = None
         self._demo: tuple[str, dict, float] | None = None  # aperçu demandé par les paramètres
         self._base: dict | None = None
         self._last_push: dict | None = None
@@ -198,6 +227,20 @@ class App:
         self.settings_win.raise_()
         self.settings_win.activateWindow()
 
+    def open_stats(self) -> None:
+        if self.stats_win is None:
+            self.stats_win = StatsWindow(self._stats_data)
+        else:
+            self.stats_win.refresh()
+        self.stats_win.show()
+        self.stats_win.raise_()
+        self.stats_win.activateWindow()
+
+    def _stats_data(self) -> dict:
+        # Sans le jeu lancé, le dernier compte vu suffit
+        account = self.engine.account or self.store.last_account()
+        return {**build_stats(self.store, self.ranks, account), "rank_icons": self.rank_icons}
+
     def preview_layout(self, demo: str, layout: dict) -> None:
         """Affiche quelques secondes une démo à la position réglée (même sans le jeu)."""
         self._demo = (demo, layout, time.monotonic() + 6)
@@ -217,6 +260,9 @@ class App:
         act_settings = QAction("Paramètres…")
         act_settings.triggered.connect(self.open_settings)
         menu.addAction(act_settings)
+        act_stats = QAction("Statistiques…")
+        act_stats.triggered.connect(self.open_stats)
+        menu.addAction(act_stats)
         act_reset = QAction("Réinitialiser les stats de session")
         act_reset.triggered.connect(self.engine.reset_session)
         menu.addAction(act_reset)
@@ -241,7 +287,7 @@ class App:
         menu.addAction(act_cfg)
         menu.addSeparator()
         menu.addAction(act_quit)
-        self._actions = [act_settings, act_reset, act_data, act_cfg, act_quit]  # garder des références
+        self._actions = [act_settings, act_stats, act_reset, act_data, act_cfg, act_quit]  # garder des références
         self.tray.setContextMenu(menu)
         self.tray.show()
         if not self.log_path:

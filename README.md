@@ -19,6 +19,10 @@ touche ou un bouton de manette, historique.
 2. Double-clic sur `run.bat`. Le logo apparaît dans la zone de notification Windows.
 3. **Double-clic sur l'icône** (ou clic droit → Paramètres…) pour ouvrir les paramètres.
    `run.bat --settings` les ouvre directement.
+4. Clic droit sur l'icône → **Statistiques…** : tout l'historique local, par mode et par période
+   (courbe de MMR avec les seuils de rang, peak, jours joués façon GitHub, séries, habitudes,
+   joueurs les plus croisés, détail d'une journée). Le peak ne compte que les MMR réels ou saisis à
+   la main (marqués ≈), jamais une estimation de l'overlay.
 
 Pour ajouter **RLOverlay** au menu Démarrer :
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-start-menu.ps1`.
@@ -174,3 +178,6 @@ précédente est migrée automatiquement (choix conservés).
 .venv\Scripts\python -m unittest tests.test_core tests.test_settings
 .venv\Scripts\python -m http.server 8790 --bind 127.0.0.1   # puis http://localhost:8790/web/overlay.html?demo&icons
 ```
+
+Le panneau de statistiques a la même démo : `http://localhost:8790/web/stats.html?demo&icons`.
+`web/common.js` et `web/common.css` (badges de rang, aides d'affichage) servent aux deux pages.
