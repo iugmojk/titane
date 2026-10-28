@@ -24,7 +24,7 @@ ANCHOR_LABELS = {
 }
 # L'ordre des trois premiers est stable (anciennes configs) ; les suivants habillent les mêmes mises en page
 STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
-          "card-neon", "card-light"]
+          "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills"]
 STYLE_LABELS = {
     "compact": "Compact (une ligne, fond discret)",
     "minimal": "Minimal (texte seul, sans fond)",
@@ -37,6 +37,12 @@ STYLE_LABELS = {
     "icon": "Icône (logo de rang + MMR seulement)",
     "card-neon": "Carte néon (détaillée)",
     "card-light": "Carte claire (détaillée)",
+    "rank": "Rang (fond teinté à la couleur du rang)",
+    "team": "Équipe (liseré bleu ou orange de ton camp)",
+    "stream": "Stream (gros chiffres cernés de noir)",
+    "ticker": "Ticker (cotation boursière, chasse fixe)",
+    "contrast": "Contraste élevé (noir, blanc, jaune)",
+    "pills": "Pastilles (une capsule par info)",
 }
 OVERLAY_LABELS = {
     "ingame": "En partie",

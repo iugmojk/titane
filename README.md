@@ -68,6 +68,12 @@ Habillages du même contenu sur une ligne :
 - **Contour** : presque transparent, simple liseré blanc.
 - **Arcade** : rétro, police à chasse fixe, cadre pixel et lignes de balayage.
 - **Icône** : le strict minimum, logo de rang et MMR (en fin de partie : verdict et variation).
+- **Rang** : fond plein teinté à la couleur de ton rang, qui change à chaque promotion.
+- **Équipe** : liseré bleu ou orange selon ton camp dans la partie.
+- **Stream** : sans fond, gros chiffres cernés de noir, lisibles même sur une vidéo compressée.
+- **Ticker** : façon cotation boursière, chasse fixe, ▲ et ▼ devant les hausses et les baisses.
+- **Contraste élevé** : noir, blanc, jaune et rose, plus gros, symboles en plus des couleurs.
+- **Pastilles** : plus de panneau, chaque info dans sa propre capsule.
 
 Et deux variantes de la carte détaillée : **Carte néon** et **Carte claire**.
 

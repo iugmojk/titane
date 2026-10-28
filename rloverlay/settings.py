@@ -221,6 +221,16 @@ STYLE_SWATCH = {
     "icon": (_SW_DARK + "border-radius: 6px;", "", False),
     "card-neon": (_SW_NEON + "border-radius: 9px;", "#C9B6FF", True),
     "card-light": (_SW_LIGHT + "border-radius: 9px;", "#4B5468", True),
+    "rank": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4A2A80, stop:1 #241640); "
+             "border: 1px solid #A57BFF; border-radius: 6px; color: #F4ECFF;", "#D2BDFF", False),
+    "team": ("background: rgba(8,11,20,0.92); border: none; border-left: 4px solid #3B8BFF; border-radius: 0; "
+             "color: #EEF2FF;", "#9DB6E0", False),
+    "stream": ("background: transparent; border: none; color: #FFFFFF;", "#FFFFFF", False),
+    "ticker": ("background: #000000; border: none; border-top: 2px solid #B06BFF; border-radius: 2px; color: #FFFFFF;",
+               "#A8A8A8", False),
+    "contrast": ("background: #000000; border: 2px solid #FFFFFF; border-radius: 6px; color: #FFFFFF;", "#FFE14D", False),
+    "pills": ("background: rgba(10,13,24,0.92); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; "
+              "color: #EEF2FF;", "#94A0BF", False),
 }
 
 

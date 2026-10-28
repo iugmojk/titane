@@ -234,6 +234,77 @@
   .st-icon .cx-prow { grid-template-columns: 22px 120px 46px; }
   .st-icon .cx-prow .en { display: none; }
   .st-icon .cx-mmr { font-size: 18px; }
+  /* Rang : fond plein teinté à la couleur du rang (du verdict en fin de partie) */
+  .st-rank { --rk: var(--myrc, var(--rc, var(--accent))); --muted: color-mix(in srgb, var(--rk) 30%, #fff);
+             background: linear-gradient(100deg, color-mix(in srgb, var(--rk) 48%, #0a0c16),
+                                         color-mix(in srgb, var(--rk) 20%, #0a0c16)) !important;
+             border: 1px solid color-mix(in srgb, var(--rk) 70%, #fff) !important; }
+  .st-rank .cx .sep { background: color-mix(in srgb, var(--rk) 45%, rgba(255,255,255,.3)); }
+  .st-rank .cx-pill { background: rgba(0,0,0,.25); }
+  .st-rank .cx-prow .nm { color: #fff; }
+  /* Équipe : liseré et lueur bleus ou orange selon ton camp (couleur du rang hors match) */
+  .st-team { --tmc: var(--tm, var(--rc, var(--accent))); background: rgba(8,11,20,.9) !important; border: none !important;
+             border-left: 4px solid var(--tmc) !important; border-radius: 0 !important;
+             box-shadow: inset 70px 0 50px -45px color-mix(in srgb, var(--tmc) 45%, transparent),
+                         0 6px 18px rgba(0,0,0,.4) !important; }
+  .st-team :is(.cx-mmr, .cx-verdict) { text-transform: uppercase; }
+  .st-team .cx-sub, .st-team .cx-prow .en { color: color-mix(in srgb, var(--tmc) 35%, #c9d0e4); }
+  .st-team .cx .sep { background: color-mix(in srgb, var(--tmc) 55%, transparent); }
+  /* Stream : sans fond, gros chiffres cernés de noir, lisibles une fois la vidéo compressée */
+  .st-stream { background: transparent !important; border-color: transparent !important; box-shadow: none !important;
+               backdrop-filter: none !important; }
+  .st-stream, .st-stream * { text-shadow: -2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -1.5px -1.5px #000, 1.5px -1.5px #000,
+                                          -1.5px 1.5px #000, 1.5px 1.5px #000, 0 4px 8px rgba(0,0,0,.7); }
+  .st-stream .cx-mmr { font-size: 34px; }
+  .st-stream .cx-verdict { font-size: 26px; }
+  .st-stream :is(.cx-sub, .cx-prow .en) { color: #fff; font-size: 14px; font-weight: 700; }
+  .st-stream .cx-prow { font-size: 15px; grid-template-columns: 24px 150px 52px auto; }
+  .st-stream .cx-prow .mm { font-size: 18px; }
+  .st-stream .cx-pill { background: none; font-size: 17px; }
+  .st-stream .cx .sep { width: 2px; background: #fff; box-shadow: 0 0 0 1.5px #000; }
+  .st-stream .badge { filter: drop-shadow(0 0 1px #000) drop-shadow(0 2px 3px rgba(0,0,0,.9)); }
+  .st-stream .cx-team { border-left-width: 4px; }
+  /* Ticker : cotation boursière, chasse fixe, flèches devant les hausses et les baisses */
+  .st-ticker { --num: "Consolas", "Lucida Console", monospace; --ui: "Consolas", "Lucida Console", monospace; font-family: var(--ui);
+               background: #000 !important; border: none !important; border-top: 2px solid var(--rc, var(--accent)) !important;
+               border-radius: 2px !important; box-shadow: 0 6px 18px rgba(0,0,0,.5) !important; backdrop-filter: none !important; }
+  .st-ticker .cx-mmr { font-size: 19px; text-shadow: none; }
+  .st-ticker :is(.cx-sub, .cx-prow .en) { color: #a8a8a8; font-size: 12px; text-transform: uppercase; }
+  .st-ticker .cx-pill { background: none; padding: 0; }
+  .st-ticker .cx .sep { background: #333; }
+  :is(.st-ticker, .st-contrast) :is(b.w, .cx-pill.up)::before { content: "▲ "; }
+  :is(.st-ticker, .st-contrast) :is(b.l, .cx-pill.down)::before { content: "▼ "; }
+  /* Contraste élevé : noir, blanc, jaune et rose (sûrs pour les daltoniens), plus gros, symboles en plus des couleurs */
+  .st-contrast { --text: #fff; --muted: #f2f2f2; --faint: #d0d0d0; --line: rgba(255,255,255,.6);
+                 --win: #ffe14d; --loss: #ff7ab0; --abandon: #ffb15c;
+                 background: #000 !important; border: 2px solid #fff !important; border-radius: 6px !important;
+                 box-shadow: none !important; backdrop-filter: none !important; }
+  .st-contrast .cx-mmr { font-size: 23px; text-shadow: none; }
+  .st-contrast :is(.cx-sub, .cx-prow .en) { font-size: 13.5px; font-weight: 600; }
+  .st-contrast .cx-prow .nm { color: #fff; }
+  .st-contrast .cx .sep { background: #fff; }
+  .st-contrast .cx-pill { background: var(--win); color: #000 !important; }
+  .st-contrast .cx-pill.down { background: var(--loss); }
+  .st-contrast .bar { background: #444; }
+  .st-contrast .cx-team { border-left-width: 4px; }
+  /* Pastilles : plus de panneau, chaque info flotte dans sa propre capsule */
+  .st-pills { --cap: rgba(10,13,24,.92); background: transparent !important; border-color: transparent !important;
+              box-shadow: none !important; backdrop-filter: none !important; padding: 0 !important; overflow: visible !important; }
+  .st-pills .cx { gap: 6px; }
+  .st-pills .cx .sep { display: none; }
+  .st-pills :is(.cx > *, .cx-spark, .cx-prow) { background: var(--cap); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 999px; padding: 4px 11px; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+  .st-pills .cx > .badge { padding: 4px; border-radius: 50%; box-sizing: content-box; }
+  .st-pills :is(.cx-main, .cx-spark) { border-radius: 14px; }
+  .st-pills .cx-spark { width: 250px; height: 40px; margin: 6px 0; padding: 5px 12px; }
+  .st-pills .cx-thin { margin: 6px 14px 0; }
+  .st-pills .cx-verdict { background: color-mix(in srgb, var(--rc, var(--accent)) 28%, var(--cap));
+                          border-color: color-mix(in srgb, var(--rc, var(--accent)) 70%, transparent); }
+  .st-pills .cx-pill.up { background: color-mix(in srgb, var(--win) 22%, var(--cap)); }
+  .st-pills .cx-pill.down { background: color-mix(in srgb, var(--loss) 22%, var(--cap)); }
+  .st-pills .cx-team { border-left: none; padding-left: 0; gap: 4px; }
+  .st-pills .cx-prow { padding: 2px 12px 2px 5px; box-shadow: inset 3px 0 0 var(--tc), 0 4px 12px rgba(0,0,0,.35); }
+  .st-pills .timer { display: none; }
 
   /* --- statut (petit bandeau en bas, si l'API n'est pas joignable) --------------------------- */
   #status { bottom: 14px; left: 50%; transform: translate(-50%, 6px); padding: 7px 12px; font-size: 12px; color: var(--muted);
@@ -446,7 +517,7 @@ function renderSession(s) {
 
 /* --- styles : un seul pour tous les overlays (config « overlay_style », recopié dans chaque entrée de layout) --- */
 const ALL_STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
-                    "card-neon", "card-light"];
+                    "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills"];
 const STYLE_BASE = { card: "card", "card-neon": "card", "card-light": "card" };
 const styleOf = (s, k) => {
   const st = (((s.layout || {})[k] || {}).style) || DEFAULT_LAYOUT[k].style;
@@ -545,7 +616,7 @@ function renderSessionCompact(s) {
   animateNumber($("se-mmr"), s.mmr);
 }
 
-let lastKey = {};
+let lastKey = {}, lastTeam = null;
 /* Position de chaque overlay : ancre (9 positions), décalage en px, taille. */
 const DEFAULT_LAYOUT = {
   ingame: { anchor: "bottom-left", x: 24, y: 24, scale: 1, style: "compact", opacity: 1 },
@@ -587,6 +658,14 @@ window.rlUpdate = function (s) {
     s = { ...DEMO[s.demo], layout: s.layout, rank_icons: s.rank_icons, hotkeys: s.hotkeys || DEMO[s.demo].hotkeys };
   }
   applyLayout(s.layout);
+  // Style « Équipe » : couleur de ton camp, gardée jusqu'à la fin de partie ; « Rang » : ton rang aussi sur les joueurs
+  const team = [s.ingame, s.players].map((x) => x && x.my_team).find((t) => t === 0 || t === 1);
+  if (team != null) lastTeam = team;
+  else if (s.phase === "idle") lastTeam = null;
+  for (const k of Object.keys(DEFAULT_LAYOUT)) {
+    $(k).style.setProperty("--tm", lastTeam === 0 ? "var(--blue)" : lastTeam === 1 ? "var(--orange)" : "");
+  }
+  $("players").style.setProperty("--myrc", s.rank ? FAMILY_COLOR(s.rank.family) : "");
   const vis = s.visible || {};
   if (s.rank_icons && JSON.stringify(s.rank_icons) !== JSON.stringify(RANK_ICONS)) { RANK_ICONS = s.rank_icons; lastKey = {}; }
   // On ne reconstruit un panneau que si ses données ont changé (évite de casser les animations)
