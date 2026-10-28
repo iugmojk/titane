@@ -58,6 +58,9 @@ QListWidget#nav::item { color: #A0A0AE; padding: 9px 10px; border-radius: 8px; m
                         border-left: 3px solid transparent; }
 QListWidget#nav::item:hover { background: rgba(255,255,255,0.05); color: #F4F4F6; }
 QListWidget#nav::item:selected { background: rgba(139,124,255,0.14); color: #F4F4F6; border-left-color: #8B7CFF; }
+QFrame#sidebar QPushButton#sideAction { background: rgba(139,124,255,0.12); color: #E4DEFF; text-align: left;
+                                        border: 1px solid rgba(139,124,255,0.30); border-radius: 8px; padding: 8px 10px; }
+QFrame#sidebar QPushButton#sideAction:hover { background: rgba(139,124,255,0.22); border-color: #8B7CFF; }
 QPushButton { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.12);
               border-radius: 8px; padding: 7px 14px; }
 QPushButton:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.2); }
@@ -447,12 +450,14 @@ class SettingsWindow(QWidget):
     def __init__(self, cfg: dict, *, on_save: Callable[[dict], None], on_preview: Callable[[str, dict], None],
                  pad_poll: Callable[[], set], pad_count: Callable[[], int],
                  account: Callable[[], dict | None], icon=None,
-                 session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None):
+                 session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None,
+                 on_open_stats: Callable[[], None] | None = None):
         super().__init__()
         self.cfg = copy.deepcopy(cfg)
         self.on_save, self.on_preview = on_save, on_preview
         self.pad_poll, self.pad_count, self.account = pad_poll, pad_count, account
         self.session, self.on_reset_session = session, on_reset_session
+        self.on_open_stats = on_open_stats
         self.setWindowTitle(f"{APP_NAME} — Titane")
         if icon is not None:
             self.setWindowIcon(icon)
@@ -499,6 +504,17 @@ class SettingsWindow(QWidget):
         side.addLayout(brand)
         side.addSpacing(18)
         side.addWidget(nav, 1)  # toute la hauteur : la liste ne défile jamais
+        if on_open_stats is not None:
+            stats_btn = QPushButton("  Statistiques détaillées")
+            stats_btn.setObjectName("sideAction")
+            stats_btn.setIcon(glyph_icon(""))  # ouvrir ailleurs (Segoe Fluent Icons)
+            stats_btn.setIconSize(QSize(18, 18))
+            stats_btn.setCursor(Qt.PointingHandCursor)
+            stats_btn.setToolTip("Ouvre dans ton navigateur l'historique complet : courbe de MMR, jours joués, "
+                                 "séries, modes et joueurs croisés")
+            stats_btn.clicked.connect(on_open_stats)
+            side.addWidget(stats_btn)
+            side.addSpacing(10)
         side.addWidget(self.game_status, 0, Qt.AlignLeft)
         side.addSpacing(6)
         side.addWidget(label(f"Version {__version__}", "hint"))

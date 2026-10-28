@@ -226,7 +226,8 @@ class App:
                 self.cfg, on_save=self.apply_config, on_preview=self.preview_layout,
                 pad_poll=lambda: self.pads.pressed, pad_count=lambda: self.pads.connected,
                 account=lambda: self.engine.account, icon=make_icon(),
-                session=self.engine.session_summary, on_reset_session=self.engine.reset_session)
+                session=self.engine.session_summary, on_reset_session=self.engine.reset_session,
+                on_open_stats=self.open_stats_web)
         self.settings_win.show()
         self.settings_win.raise_()
         self.settings_win.activateWindow()
@@ -239,6 +240,9 @@ class App:
         self.stats_win.show()
         self.stats_win.raise_()
         self.stats_win.activateWindow()
+
+    def open_stats_web(self) -> None:
+        QDesktopServices.openUrl(QUrl(self.stats_server.url))
 
     def _stats_data(self) -> dict:
         # Sans le jeu lancé, le dernier compte vu suffit
@@ -269,7 +273,7 @@ class App:
         act_stats.triggered.connect(self.open_stats)
         menu.addAction(act_stats)
         act_stats_web = QAction("Statistiques dans le navigateur")
-        act_stats_web.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(self.stats_server.url)))
+        act_stats_web.triggered.connect(self.open_stats_web)
         menu.addAction(act_stats_web)
         act_reset = QAction("Réinitialiser les stats de session")
         act_reset.triggered.connect(self.engine.reset_session)
