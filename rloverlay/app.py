@@ -25,6 +25,7 @@ from .bindings import BindingTracker
 from .engine import Engine
 from .gamepad import Gamepads
 from .launchlog import LogTailer
+from .luma import LumaLink
 from .ranks import RankTable
 from .remote_mmr import RemoteMmr
 from .statsapi import StatsApiClient
@@ -145,6 +146,7 @@ class App:
         self.ddir = ddir
         self.remote = None
         self.engine = Engine(self.store, self.ranks, self.cfg, remote=None)
+        self.engine.on_goal = LumaLink(self.cfg).on_goal
         self._make_remote(start=False)
 
         log_path = Path(args.log) if args.log else (

@@ -41,7 +41,12 @@ quand l'overlay tourne en arrière-plan. Relancer le script après un déplaceme
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API |
+| Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma) |
+
+**Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
+action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
+quand c'est ton équipe, ventilateurs et GPU prennent sa couleur 2 secondes, puis la scène reprend.
+L'envoi part en arrière-plan ; Luma fermé ou sans scène ne gêne rien. Rien n'est envoyé au jeu.
 
 La remise à zéro agit immédiatement et repart à 0 victoire / 0 défaite, sans effacer les parties
 enregistrées, les joueurs croisés ni tes rangs. La série, les dernières parties et la courbe de session

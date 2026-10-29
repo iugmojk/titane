@@ -31,6 +31,8 @@ class Engine:
         self.cfg = cfg
         self.remote = remote
         self.on_dirty = on_dirty or (lambda: None)
+        # But marqué : on_goal(équipe du buteur, ton équipe, couleur de l'équipe ou None)
+        self.on_goal: Callable[[int | None, int | None, str | None], object] = lambda *_: None
         self.lock = threading.RLock()
         self.dirty = True
 
@@ -181,6 +183,8 @@ class Engine:
                         "speed": data.get("GoalSpeed"),
                         "at": time.time(),
                     }
+                    team = self.match["last_goal"]["team"]
+                    self.on_goal(team, self.match["my_team"], self.match["team_colours"].get(team))
                     self._touch()
 
     def _on_update(self, d: dict) -> None:
@@ -247,6 +251,9 @@ class Engine:
         teams = {t.get("TeamNum"): t for t in game.get("Teams") or []}
         m["score"] = [int(teams[i]["Score"]) if i in teams and teams[i].get("Score") is not None
                       else m["score"][i] for i in (0, 1)]
+        for i, t in teams.items():
+            if t.get("ColorPrimary"):
+                m["team_colours"][i] = t["ColorPrimary"]
         m["time"] = game.get("TimeSeconds")
         m["overtime"] = bool(game.get("bOvertime"))
         m["arena"] = game.get("Arena") or m.get("arena")
@@ -275,7 +282,8 @@ class Engine:
         before = self.mmr.get(pl, {}).get("mmr") if pl is not None else None
         self.match = {
             "guid": guid, "playlist": pl, "ranked": is_ranked(pl), "started_at": now, "players": {},
-            "my_team": None, "score": [0, 0], "overtime": False, "arena": None, "ended": False,
+            "my_team": None, "team_colours": {}, "score": [0, 0], "overtime": False, "arena": None,
+            "ended": False,
             "mmr_before": before, "offline": not guid, "encounters": {},
             "remote_retry_at": now + REMOTE_ROSTER_RETRY_SEC, "remote_retries": 0,
         }

@@ -985,6 +985,8 @@ class SettingsWindow(QWidget):
     def _page_general(self) -> QWidget:
         self.g_focus = QCheckBox("N'afficher les overlays que quand Rocket League est au premier plan")
         self.g_focus.setChecked(bool(self.cfg.get("only_when_game_focused", True)))
+        self.g_luma = QCheckBox("Quand ton équipe marque, l'éclairage du PC prend sa couleur 2 secondes")
+        self.g_luma.setChecked(bool((self.cfg.get("luma") or {}).get("goal_flash", True)))
         self.g_screen = QComboBox()
         for i, s in enumerate(QApplication.screens()):
             g = s.geometry()
@@ -1023,8 +1025,11 @@ class SettingsWindow(QWidget):
         data_row.addStretch(1)
         note = label("Le port doit correspondre à « Port » dans TAStatsAPI.ini (49123 par défaut). Le port et le "
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
+        luma_note = label("Demande que Luma tourne avec une scène appliquée. Rien n'est envoyé au jeu.",
+                          "hint")
         return scroll_page(card(label("Affichage", "h2"), self.g_focus, display),
-                           card(label("Connexion au jeu", "h2"), game, note), card(data_row))
+                           card(label("Connexion au jeu", "h2"), game, note),
+                           card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note), card(data_row))
 
     # --- actions -------------------------------------------------------------------------------
 
@@ -1161,6 +1166,7 @@ class SettingsWindow(QWidget):
                                  api_key=self.rm_key.text().strip())
         cfg.setdefault("tracker_mmr", {}).update(enabled=self.tr_enabled.isChecked(),
                                                  api_key=self.tr_key.text().strip())
+        cfg.setdefault("luma", {})["goal_flash"] = self.g_luma.isChecked()
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),
                    screen_index=self.g_screen.currentData() or 0, ui_scale=round(self.g_scale.value() / 100, 2),
                    launch_log_path=self.g_log.text().strip(), statsapi_port=self.g_port.value())

@@ -104,6 +104,8 @@ DEFAULTS: dict = {
     # Écran utilisé (0 = principal)
     "screen_index": 0,
     "ui_scale": 1.0,
+    # Luma (éclairage du PC) : flash aux couleurs de ton équipe quand elle marque (voir luma.py)
+    "luma": {"goal_flash": True, "port": 43129},
     # Source de secours : API publique de Tracker Network (clé TRN-Api-Key validée pour Rocket League)
     "tracker_mmr": {
         "enabled": False,
