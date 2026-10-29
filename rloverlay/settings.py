@@ -242,6 +242,18 @@ STYLE_SWATCH = {
                    "stop:0.47 #080C1E, stop:1 #182454); " + _SW_ESPORT + "border-left: 4px solid #B06BFF; color: #FFFFFF;",
                    "#AEB8D6", False),
     "card-esport": (_SW_ESPORT_BG + _SW_ESPORT + "border-left: 4px solid #B06BFF; color: #EEF2FF;", "#AEB8D6", True),
+    "esport-neon": ("background: rgba(4,6,16,0.9); " + _SW_ESPORT + "border-top: 1px solid #B06BFF; "
+                    "border-bottom: 1px solid #B06BFF; border-left: 4px solid #B06BFF; color: #FFFFFF;", "#C9B6FF", False),
+    "esport-gold": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0B0B0F, stop:1 #1F1C14); " + _SW_ESPORT
+                    + "border-left: 4px solid #E8B931; color: #F5C542;", "#CBB67A", False),
+    "esport-carbon": ("background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2A2E38, stop:1 #0C0E13); " + _SW_ESPORT
+                      + "border-left: 4px solid #B06BFF; color: #EEF2FF;", "#AEB8D6", False),
+    "esport-speed": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #080C1E, stop:0.6 #080C1E, "
+                     "stop:1 #3A2466); " + _SW_ESPORT + "border-left: 4px dashed #B06BFF; color: #EEF2FF;",
+                     "#AEB8D6", False),
+    "esport-synth": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2B0B4A, stop:0.55 #6A1B6E, "
+                     "stop:1 #C2410C); " + _SW_ESPORT + "border-left: 4px solid #FFD319; color: #FFFFFF;",
+                     "#F5C9FF", False),
 }
 
 

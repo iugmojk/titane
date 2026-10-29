@@ -67,6 +67,11 @@ Habillages du même contenu sur une ligne :
   - **Esport rang** : bandeau plein à la couleur de ton rang, liseré blanc.
   - **Esport clair** : bandeau blanc, texte sombre.
   - **Esport duo** : le chiffre clé (MMR, verdict, MMR des joueurs) dans un bloc incliné coloré.
+  - **Esport néon** : bandeau sombre, lignes haute et basse et chiffres lumineux à la couleur du rang.
+  - **Esport or** : noir et or, façon finale.
+  - **Esport carbone** : fibre de carbone tissée, liseré du rang.
+  - **Esport vitesse** : traits de vitesse à la couleur du rang, lueur en bout de bandeau.
+  - **Esport rétro** : coucher de soleil synthwave, liseré jaune.
 - **Néon** : fond sombre, contour et chiffres lumineux à la couleur du rang.
 - **Clair** : verre blanc, texte sombre.
 - **Contour** : presque transparent, simple liseré blanc.
