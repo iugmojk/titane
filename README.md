@@ -54,7 +54,7 @@ quand c'est ton équipe, ventilateurs et GPU prennent sa couleur 2 secondes, pui
 L'envoi part en arrière-plan ; Luma fermé ou sans scène ne gêne rien. Rien n'est envoyé au jeu.
 
 **Tes stats de match.** L'écran de fin affiche tes buts, passes, arrêts, tirs, démolitions et ton score, plus
-ton but le plus rapide. Le panneau de statistiques en tire des moyennes par partie (en victoire et en défaite),
+ton but le plus rapide (le bandeau compact résume en G/A, buts + passes, et arrêts). Le panneau de statistiques en tire des moyennes par partie (en victoire et en défaite),
 le taux de tirs transformés et ton record de vitesse.
 
 **Vitesse du but.** À chaque but, sa vitesse s'affiche 6 secondes dans l'overlay en partie, en or quand tu bats

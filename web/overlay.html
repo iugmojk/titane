@@ -579,7 +579,9 @@ function myStats(p, compact) {
     ? `<span class="cx-sub">⚡<b>${fmt(fast)}</b> km/h${p.goal_record ? " · record" : ""}</span>`
     : `<span class="chip ${p.goal_record ? "rec" : ""}">⚡ But à <b>${fmt(fast)}</b> km/h${p.goal_record ? " · record !" : ""}</span>`) : "";
   if (compact) {
-    const parts = MY_STATS.slice(0, 3).filter(([k]) => n(k)).map(([k, one, many]) => `<b>${n(k)}</b> ${n(k) > 1 ? many : one}`);
+    // Bandeau : buts et passes fusionnés en G/A, puis les arrêts
+    const ga = n("goals") + n("assists"), sv = n("saves");
+    const parts = [ga && `<b>${ga}</b> G/A`, sv && `<b>${sv}</b> ${sv > 1 ? "arrêts" : "arrêt"}`].filter(Boolean);
     return parts.length || speed ? `<span class="sep"></span>${parts.length ? `<span class="cx-sub">${parts.join(" · ")}</span>` : ""}${speed}` : "";
   }
   const chips = MY_STATS.filter(([k]) => k !== "demos" || n(k))
