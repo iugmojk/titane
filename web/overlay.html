@@ -267,6 +267,24 @@
   .st-esport-synth .cx .sep { background: rgba(255,211,25,.6); }
   .st-esport-synth .cx-pill { background: rgba(0,0,0,.3); }
   .st-esport-synth .cx-prow .nm { color: #fff; }
+  /* Esport verre : bandeau incliné en verre liquide, reflet en haut, bords lumineux, teinte du rang.
+     Le flou de l'arrière-plan reste sans effet (la fenêtre transparente ne voit pas le jeu) : le verre tient aux reflets. */
+  .st-esport-glass { --rk: var(--myrc, var(--rc, var(--accent))); --muted: rgba(255,255,255,.78); --faint: rgba(255,255,255,.55);
+    --line: rgba(255,255,255,.28);
+    background: linear-gradient(180deg, rgba(255,255,255,.30) 0, rgba(255,255,255,.10) 44%, rgba(255,255,255,.03) 56%,
+                                rgba(255,255,255,.12) 100%),
+                linear-gradient(100deg, color-mix(in srgb, var(--rk) 26%, rgba(14,18,32,.42)), rgba(14,18,32,.30)) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -1px 0 rgba(255,255,255,.30),
+                inset 0 10px 14px -10px rgba(255,255,255,.55),
+                inset 0 -8px 16px -8px color-mix(in srgb, var(--rk) 70%, transparent) !important;
+    backdrop-filter: blur(14px) saturate(1.8) !important; }
+  .st-esport-glass, .st-esport-glass * { text-shadow: 0 1px 2px rgba(0,0,0,.55), 0 0 10px rgba(0,0,0,.25); }
+  .st-esport-glass::after { background: linear-gradient(180deg, color-mix(in srgb, var(--rk) 45%, #fff), var(--rk)); }
+  .st-esport-glass :is(.cx-mmr, .cx-verdict:not(.w):not(.l):not(.a), .cx-prow .nm, .cx-prow .mm) { color: #fff; }
+  .st-esport-glass .cx .sep { background: linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,.15)); }
+  .st-esport-glass :is(.cx-pill, .cx-prow .pf) { background: linear-gradient(180deg, rgba(255,255,255,.32), rgba(255,255,255,.10));
+    border: 1px solid rgba(255,255,255,.35); box-shadow: inset 0 1px 0 rgba(255,255,255,.6); }
+  .st-esport-glass .bar { background: rgba(255,255,255,.18); }
   /* Carte esport : la carte détaillée en bandeau incliné, angles vifs */
   .st-card-esport :is(.mmr, .verdict, .rankname, .to, .rn) { font-style: italic; text-transform: uppercase; }
   .st-card-esport :is(.label, .chip, .promo) { font-style: italic; }
@@ -596,12 +614,14 @@ function renderSession(s) {
 const ALL_STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
                     "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills",
                     "esport-team", "esport-rank", "esport-light", "esport-duo", "card-esport",
-                    "esport-neon", "esport-gold", "esport-carbon", "esport-speed", "esport-synth"];
+                    "esport-neon", "esport-gold", "esport-carbon", "esport-speed", "esport-synth",
+                    "esport-glass"];
 const STYLE_BASE = { card: "card", "card-neon": "card", "card-light": "card", "card-esport": "card" };
 // Variantes : la classe du style parent s'ajoute à la leur
 const STYLE_PARENT = { "esport-team": "esport", "esport-rank": "esport", "esport-light": "esport", "esport-duo": "esport",
                        "card-esport": "esport", "esport-neon": "esport", "esport-gold": "esport",
-                       "esport-carbon": "esport", "esport-speed": "esport", "esport-synth": "esport" };
+                       "esport-carbon": "esport", "esport-speed": "esport", "esport-synth": "esport",
+                       "esport-glass": "esport" };
 const styleOf = (s, k) => {
   const st = (((s.layout || {})[k] || {}).style) || DEFAULT_LAYOUT[k].style;
   return ALL_STYLES.includes(st) ? st : "compact";

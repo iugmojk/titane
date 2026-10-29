@@ -26,7 +26,8 @@ ANCHOR_LABELS = {
 STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
           "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills",
           "esport-team", "esport-rank", "esport-light", "esport-duo", "card-esport",
-          "esport-neon", "esport-gold", "esport-carbon", "esport-speed", "esport-synth"]
+          "esport-neon", "esport-gold", "esport-carbon", "esport-speed", "esport-synth",
+          "esport-glass"]
 STYLE_LABELS = {
     "compact": "Compact (une ligne, fond discret)",
     "minimal": "Minimal (texte seul, sans fond)",
@@ -55,6 +56,7 @@ STYLE_LABELS = {
     "esport-carbon": "Esport carbone (fibre de carbone, liseré du rang)",
     "esport-speed": "Esport vitesse (traits de vitesse du rang)",
     "esport-synth": "Esport rétro (coucher de soleil synthwave)",
+    "esport-glass": "Esport verre (verre liquide, reflets et bords lumineux)",
 }
 OVERLAY_LABELS = {
     "ingame": "En partie",

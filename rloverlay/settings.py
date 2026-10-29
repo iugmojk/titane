@@ -254,6 +254,11 @@ STYLE_SWATCH = {
     "esport-synth": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2B0B4A, stop:0.55 #6A1B6E, "
                      "stop:1 #C2410C); " + _SW_ESPORT + "border-left: 4px solid #FFD319; color: #FFFFFF;",
                      "#F5C9FF", False),
+    "esport-glass": ("background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.34), "
+                     "stop:0.45 rgba(255,255,255,0.12), stop:0.55 rgba(120,90,200,0.18), stop:1 rgba(255,255,255,0.16)); "
+                     + _SW_ESPORT + "border-top: 1px solid rgba(255,255,255,0.75); "
+                     "border-bottom: 1px solid rgba(190,150,255,0.6); border-left: 4px solid #C9A6FF; color: #FFFFFF;",
+                     "#F0E8FF", False),
 }
 
 

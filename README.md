@@ -72,6 +72,8 @@ Habillages du même contenu sur une ligne :
   - **Esport carbone** : fibre de carbone tissée, liseré du rang.
   - **Esport vitesse** : traits de vitesse à la couleur du rang, lueur en bout de bandeau.
   - **Esport rétro** : coucher de soleil synthwave, liseré jaune.
+  - **Esport verre** : façon verre liquide, bandeau translucide avec reflet, bords lumineux et teinte du rang. La
+    fenêtre de l'overlay ne voit pas l'image du jeu : pas de flou derrière, l'effet tient aux reflets.
 - **Néon** : fond sombre, contour et chiffres lumineux à la couleur du rang.
 - **Clair** : verre blanc, texte sombre.
 - **Contour** : presque transparent, simple liseré blanc.
