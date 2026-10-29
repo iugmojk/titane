@@ -387,6 +387,30 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(w.home_mmr.text(), "—")
         self.assertIn("aucune partie", w.home_matches.itemAt(0).widget().text().lower())
 
+    def test_layout_follows_window_width(self):
+        from PySide6.QtWidgets import QBoxLayout
+
+        from rloverlay.settings import ResponsiveGrid, ResponsiveRow
+
+        _cfg, w = self._window()
+        w.show_page(1)
+        w.show()
+        grid = w.ov_style.findChild(ResponsiveGrid)
+        rows = [r for r in w.ov_tabs.findChildren(ResponsiveRow) if r.breakpoint == 760]  # position | curseurs
+        seen = []
+        for width, direction in ((900, QBoxLayout.TopToBottom), (1600, QBoxLayout.LeftToRight)):
+            w.resize(width, 900)
+            for _ in range(20):
+                self.app.processEvents()
+            page = w.pages.currentWidget()
+            # Rien ne déborde : la page tient dans la fenêtre, quelle que soit la police
+            self.assertLessEqual(page.widget().width(), page.viewport().width())
+            seen.append(grid.columns)
+            # Les onglets cachés suivent l'onglet affiché
+            self.assertEqual({r.box.direction() for r in rows}, {direction})
+        self.assertLess(seen[0], seen[1])
+        w.close()
+
     def _window(self, saved=None, **kw):
         from rloverlay.settings import SettingsWindow
 

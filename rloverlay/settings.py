@@ -14,8 +14,8 @@ from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
+    QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QSpinBox, QStackedWidget, QVBoxLayout, QWidget, QTabWidget,
 )
 
@@ -182,6 +182,92 @@ def slider_row(slider: QSlider, unit: str) -> QHBoxLayout:
     return row
 
 
+class ResponsiveGrid(QWidget):
+    """Cases d'au moins `min_width` px : autant de colonnes que la largeur en permet, parmi `columns`.
+    Sa largeur minimale reste celle d'une colonne : la fenêtre peut toujours rétrécir, et la grille
+    perd alors des colonnes."""
+
+    def __init__(self, widgets, min_width: int, columns=tuple(range(1, 9)), spacing: int = 10):
+        super().__init__()
+        self.setObjectName("plain")
+        self.widgets, self.min_width, self.allowed = list(widgets), min_width, columns
+        self.columns = 0
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(spacing)
+        self.grid.setSizeConstraint(QLayout.SetNoConstraint)
+        self._arrange(1)
+
+    def _arrange(self, fit: int) -> None:
+        columns = max([c for c in self.allowed if c <= max(1, fit)] or [1])
+        columns = min(columns, len(self.widgets)) or 1
+        if columns == self.columns:
+            return
+        for w in self.widgets:
+            self.grid.removeWidget(w)
+        for i, w in enumerate(self.widgets):
+            self.grid.addWidget(w, i // columns, i % columns)
+        for c in range(max(columns, self.columns)):
+            self.grid.setColumnStretch(c, 1 if c < columns else 0)
+        self.columns = columns
+        self.updateGeometry()
+
+    def _cell(self) -> int:
+        # Jamais moins large que la plus large des cases (grosse police système)
+        return max(self.min_width, *(w.minimumSizeHint().width() for w in self.widgets))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(self._cell(), self.grid.minimumSize().height())
+
+    def resizeEvent(self, e) -> None:
+        sp = self.grid.horizontalSpacing()
+        self._arrange((e.size().width() + sp) // (self._cell() + sp))
+        super().resizeEvent(e)
+
+
+class ResponsiveRow(QWidget):
+    """Blocs côte à côte à partir de `breakpoint` px de large, l'un sous l'autre en dessous.
+    `side_width` fixe la largeur du dernier bloc quand ils sont côte à côte. Les rangées de `peers`
+    (onglets d'une même page) basculent ensemble : un onglet caché ne reçoit pas de redimensionnement,
+    et sa hauteur d'une autre largeur laisserait un vide sous l'onglet affiché. Comme pour la grille,
+    la largeur minimale est celle des blocs empilés, pour que la fenêtre puisse toujours rétrécir."""
+
+    def __init__(self, breakpoint: int, *items: tuple[QWidget, int], side_width: int | None = None,
+                 peers: list | None = None):
+        super().__init__()
+        self.setObjectName("plain")
+        self.breakpoint, self.side_width = breakpoint, side_width
+        self.peers = peers if peers is not None else []
+        self.peers.append(self)
+        self.box = QBoxLayout(QBoxLayout.TopToBottom, self)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(12)
+        self.box.setSizeConstraint(QLayout.SetNoConstraint)
+        for w, stretch in items:
+            self.box.addWidget(w, stretch, Qt.AlignTop)
+        self.side = items[-1][0]
+        self.items = [w for w, _stretch in items]
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(max(w.minimumSizeHint().width() for w in self.items), self.box.minimumSize().height())
+
+    def _set_wide(self, wide: bool) -> None:
+        direction = QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom
+        if self.box.direction() != direction:
+            self.box.setDirection(direction)
+            if self.side_width:
+                self.side.setMinimumWidth(self.side_width if wide else 0)
+                self.side.setMaximumWidth(self.side_width if wide else 16777215)
+            # Caché, le layout ne se réactive pas tout seul : sans ça, les parents garderaient l'ancienne taille
+            self.updateGeometry()
+
+    def resizeEvent(self, e) -> None:
+        wide = e.size().width() >= self.breakpoint
+        for row in self.peers if self.isVisible() else [self]:
+            row._set_wide(wide)
+        super().resizeEvent(e)
+
+
 class AnchorPicker(QWidget):
     """Grille 3 × 3 qui figure l'écran : un clic choisit le coin ou le bord où poser l'overlay.
     Même interface qu'une liste déroulante (currentIndex, currentData, currentIndexChanged)."""
@@ -321,10 +407,10 @@ class StyleTile(QPushButton):
         swatch.setTextFormat(Qt.RichText)
         swatch.setStyleSheet(f"QLabel {{ {qss} padding: 5px 9px; font-family: Bahnschrift, 'Segoe UI'; "
                              "font-size: 14px; font-weight: 700; }")
-        stage = QFrame()
+        stage = self.stage = QFrame()
         stage.setObjectName("stage")
-        stage.setFixedHeight(68)
         sl = QHBoxLayout(stage)
+        sl.setContentsMargins(6, 8, 6, 8)
         sl.addWidget(swatch, 0, Qt.AlignCenter)
         title = QLabel(name)
         title.setObjectName("tileName")
@@ -352,20 +438,19 @@ class StylePicker(QWidget):
 
     currentIndexChanged = Signal(int)
 
-    def __init__(self, columns: int = 4):
+    def __init__(self):
         super().__init__()
         self.setObjectName("plain")
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
-        grid = QGridLayout(self)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(10)
-        for i, st in enumerate(STYLES):
-            tile = StyleTile(st)
+        tiles = [StyleTile(st) for st in STYLES]
+        stage_h = max(68, *(t.stage.sizeHint().height() for t in tiles))  # Studio tient sur trois lignes
+        for i, tile in enumerate(tiles):
+            tile.stage.setFixedHeight(stage_h)
             self.group.addButton(tile, i)
-            grid.addWidget(tile, i // columns, i % columns)
-        for c in range(columns):
-            grid.setColumnStretch(c, 1)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(ResponsiveGrid(tiles, 210))
         self.group.button(0).setChecked(True)
         self.group.idToggled.connect(lambda i, on: on and self.currentIndexChanged.emit(i))
 
@@ -809,28 +894,17 @@ class SettingsWindow(QWidget):
             actions.append(btn)
         actions += [self.reset_stats, self.session_feedback]
         quick = card(*actions)
-        quick.setFixedWidth(260)
-
-        lower = QHBoxLayout()
-        lower.setContentsMargins(0, 0, 0, 0)
-        lower.setSpacing(12)
-        lower.addWidget(matches, 1)
-        lower.addWidget(quick, 0, Qt.AlignTop)
-        lower_row = QWidget()
-        lower_row.setObjectName("plain")
-        lower_row.setLayout(lower)
+        # Actions à droite des parties, ou dessous quand la fenêtre est étroite
+        lower_row = ResponsiveRow(640, (matches, 1), (quick, 0), side_width=260)
 
         self.session_metrics = {}
-        metrics = QHBoxLayout()
-        metrics.setContentsMargins(0, 0, 0, 0)
+        metric_cards = []
         for key, title in (("wins", "Victoires"), ("losses", "Défaites"), ("mmr_delta", "MMR de la session"),
                            ("streak", "Série en cours")):
             value = label("—", "metric")
             self.session_metrics[key] = value
-            metrics.addWidget(card(label(title.upper(), "kicker"), value), 1)
-        metric_row = QWidget()
-        metric_row.setObjectName("plain")
-        metric_row.setLayout(metrics)
+            metric_cards.append(card(label(title.upper(), "kicker"), value))
+        metric_row = ResponsiveGrid(metric_cards, 150, columns=(1, 2, 4), spacing=8)
         self.session_info = label("", "hint")
         return scroll_page(hero, metric_row, self.session_info, lower_row)
 
@@ -987,6 +1061,8 @@ class SettingsWindow(QWidget):
 
         tabs = self.ov_tabs = QTabWidget()
         tabs.setDocumentMode(True)
+        tab_rows: list[ResponsiveRow] = []
+        head_rows: list[ResponsiveRow] = []
         for i, (key, title) in enumerate(OVERLAY_LABELS.items()):
             en = QCheckBox("Afficher cet overlay")
             anchor = AnchorPicker()
@@ -1018,10 +1094,13 @@ class SettingsWindow(QWidget):
             prev.clicked.connect(lambda _=False, k=key: self._preview(k))
             defaults = QPushButton("Valeurs par défaut")
             defaults.clicked.connect(lambda _=False, k=key: self._set_overlay_form(k, config_mod.DEFAULTS["overlays"][k]))
-            head = QHBoxLayout()
-            head.addWidget(en, 1)
-            head.addWidget(defaults)
-            head.addWidget(prev)
+            buttons = QWidget()
+            buttons.setObjectName("plain")
+            buttons_row = QHBoxLayout(buttons)
+            buttons_row.setContentsMargins(0, 0, 0, 0)
+            buttons_row.addWidget(defaults)
+            buttons_row.addWidget(prev)
+            head = ResponsiveRow(440, (en, 1), (buttons, 0), peers=head_rows)  # boutons dessous si étroit
 
             offsets = QGridLayout()
             offsets.setHorizontalSpacing(8)
@@ -1038,19 +1117,31 @@ class SettingsWindow(QWidget):
             position.addLayout(where)
             position.addStretch(1)
 
-            body = QWidget()
-            body.setObjectName("plain")
-            grid = QGridLayout(body)
-            grid.setContentsMargins(0, 6, 0, 0)
-            grid.setHorizontalSpacing(14)
-            grid.setVerticalSpacing(14)
-            grid.setColumnMinimumWidth(0, 70)
-            grid.addWidget(label("Position", "hint"), 0, 0, Qt.AlignTop)
-            grid.addLayout(position, 0, 1)
-            grid.addWidget(label("Taille", "hint"), 1, 0)
-            grid.addLayout(slider_row(scale, "%"), 1, 1)
-            grid.addWidget(label("Opacité", "hint"), 2, 0)
-            grid.addLayout(slider_row(opacity, "%"), 2, 1)
+            # Position à gauche, taille et opacité à droite ; l'un sous l'autre si la fenêtre est étroite
+            blocks = []
+            for rows in ((("Position", position),), (("Taille", slider_row(scale, "%")),
+                                                     ("Opacité", slider_row(opacity, "%")))):
+                block = QWidget()
+                block.setObjectName("plain")
+                grid = QGridLayout(block)
+                grid.setContentsMargins(0, 0, 0, 0)
+                grid.setHorizontalSpacing(14)
+                grid.setVerticalSpacing(14)
+                grid.setColumnMinimumWidth(0, 70)
+                grid.setColumnStretch(1, 1)
+                for r, (name, lay) in enumerate(rows):
+                    grid.addWidget(label(name, "hint"), r, 0, Qt.AlignTop if lay is position else Qt.AlignVCenter)
+                    grid.addLayout(lay, r, 1)
+                blocks.append(block)
+            blocks[1].setMaximumWidth(560)  # des curseurs plus longs ne gagnent rien en précision
+            sliders = QWidget()
+            sliders.setObjectName("plain")
+            sliders_row = QHBoxLayout(sliders)
+            sliders_row.setContentsMargins(0, 0, 0, 0)
+            sliders_row.addWidget(blocks[1], 1)
+            sliders_row.addStretch(0)  # au-delà de 560 px, l'espace reste à droite
+            body = ResponsiveRow(760, (blocks[0], 0), (sliders, 1), peers=tab_rows)
+            body.setContentsMargins(0, 6, 0, 0)
             body.setEnabled(en.isChecked())
 
             def toggled(on, b=body, idx=i, t=title):
