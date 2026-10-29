@@ -8,7 +8,7 @@ from rloverlay.engine import Engine
 from rloverlay.launchlog import LogEvent, LogParser, normalize_primary_id
 from rloverlay.ranks import RankTable, mu_to_mmr
 from rloverlay.remote_mmr import parse_players_response
-from rloverlay.statsapi import JsonStreamFramer, decode_envelope
+from rloverlay.statsapi import GapMeter, JsonStreamFramer, decode_envelope
 from rloverlay.store import Store
 
 ME = "Epic|aaaabbbbccccdddd0000111122223333|0"
@@ -73,6 +73,25 @@ class TestLog(unittest.TestCase):
         self.assertEqual([e.kind for e in evs], ["ranked_finished", "party_search", "join"])
         self.assertEqual(evs[2].data, {"playlist": 11})
 
+    def test_region_ping_and_disconnects(self):
+        # Formes des lignes réelles (adresses de documentation) ; la coupure par délai dépassé est celle d'Unreal
+        txt = """[0022.12] Matchmaking: All Regions Pinged: USE (1.0000),EU (1.0000),EU9 (0.0221),EU5 (0.0309),ME4 (0.0880),USE1 (0.0723)
+[0022.12] Matchmaking: Failed to ping 'ME3'. Using cached ping '1.0000'
+[2618.02] NetComeGo: TcpipConnection_12 RECV first packet IP=203.0.113.7:7801 Length=36 CRC=-81 HandshakeStatus=1 bUseSessionUID=1 InSessionUID=(1 2 3) SessionUID=(1 2 3)
+[2991.05] NetComeGo: TcpipConnection_12 Control channel closed, reason=Disconnect command
+[2991.05] NetComeGo: TcpipConnection_12 Control channel null, Sending unstable close to 203.0.113.7:7801 on temporary Control channel.
+[2991.06] NetComeGo: Close TcpipConnection_12 203.0.113.7:7801 10/29/26 21:03:12 'UNetConnection::CleanUp'
+[3035.14] NetComeGo: TcpipConnection_13 RECV first packet IP=203.0.113.9:7802 Length=36 CRC=12 HandshakeStatus=1 bUseSessionUID=1 InSessionUID=(1 2 3) SessionUID=(1 2 3)
+[3100.00] DevNet: Connection timed out after 15.00 seconds (15.01)
+[3100.01] NetComeGo: Close TcpipConnection_13 203.0.113.9:7802 10/29/26 21:05:00 'UNetConnection::Tick: Connection TIMED OUT.'
+[3110.00] PsyNetBeacon_X: PsyNetBeacon_X_0 TimeoutConnections connection timed-out.
+[3200.00] NetComeGo: TcpipConnection_14 RECV first packet IP=203.0.113.9:7802 Length=36 CRC=12 HandshakeStatus=1
+[3300.00] NetComeGo: Close TcpipConnection_14 203.0.113.9:7802 10/29/26 21:08:00 'Server shutdown'
+"""
+        evs = parse_all(txt)
+        self.assertEqual([e.kind for e in evs], ["ping", "disconnect", "disconnect"])
+        self.assertEqual(evs[0].data, {"region": "EU", "ms": 22.1})
+
     def test_primary_id(self):
         self.assertEqual(normalize_primary_id(ME), ME_ID)
         self.assertEqual(normalize_primary_id("Steam|7656119|0"), "steam:7656119")
@@ -91,6 +110,18 @@ class TestStream(unittest.TestCase):
         envs = [decode_envelope(o) for o in got]
         self.assertEqual([e[0] for e in envs], ["UpdateState", "MatchEnded"])
         self.assertEqual(envs[1][1], {"WinnerTeamNum": 1})
+
+    def test_gap_meter_counts_only_game_freezes(self):
+        g = GapMeter()
+        self.assertIsNone(g.feed(0.0, ["UpdateState"]))
+        self.assertIsNone(g.feed(0.033, ["UpdateState"]))
+        self.assertAlmostEqual(g.feed(0.433, ["UpdateState"]), 0.4)
+        self.assertIsNone(g.feed(0.9, ["UpdateState"] * 4))  # arrivés groupés : c'est l'app qui a tardé
+        self.assertAlmostEqual(g.feed(1.2, ["BallHit"]), 0.3)
+        self.assertIsNone(g.feed(1.3, ["GoalScored", "UpdateState"]))  # but, ralenti : la mesure repart
+        self.assertIsNone(g.feed(8.0, ["UpdateState"]))
+        self.assertIsNone(g.feed(20.0, ["UpdateState"]))  # trop long pour un figeage : pause ou chargement
+        self.assertIsNone(g.feed(20.1, []))
 
 
 class TestRanks(unittest.TestCase):
@@ -611,6 +642,36 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(me["mmr"], 1103)
         self.assertEqual(me["rank"]["name"], "Champion I")
         self.assertEqual(self.e.view()["mmr"], 1382)
+
+    def test_lag_alert_after_the_match(self):
+        for i in range(6):
+            self.store.add_region_ping("EU", 24.0, time.time() - 3600 + i)
+        self.e.on_log_event(LogEvent("ping", {"region": "EU", "ms": 48.0}), False)
+        self.queue(50.1456)
+        self.e.on_hitch(0.3)  # hors partie : ignoré
+        self.e.on_stats_event("UpdateState", upd("lag", ROSTER))
+        for sec in (0.2, 0.62, 0.18):
+            self.e.on_hitch(sec)
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 1})
+        self.assertEqual(self.e.view()["postgame"]["lag"],
+                         {"pc": {"count": 3, "worst_ms": 620}, "net": {"region": "EU", "ms": 48, "usual": 24}})
+        self.e.on_log_event(LogEvent("disconnect"), False)  # lue juste après la fin
+        self.assertEqual(self.e.view()["postgame"]["lag"]["disconnects"], 1)
+        # Partie suivante sans nouvelle recherche, un seul petit figeage : rien à signaler
+        self.e.on_stats_event("UpdateState", upd("calme", ROSTER))
+        self.e.on_hitch(0.2)
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        self.assertIsNone(self.e.view()["postgame"]["lag"])
+
+    def test_ping_alert_needs_a_usual_ping_and_ignores_old_log(self):
+        self.e.on_log_event(LogEvent("ping", {"region": "EU", "ms": 90.0}), True)
+        self.e.on_log_event(LogEvent("ping", {"region": "EU", "ms": 90.0}), False)
+        self.assertIsNone(self.e.last_ping["usual"])
+        self.assertIsNone(self.store.usual_ping(2))  # la relecture du vieux log n'est pas enregistrée
+        self.queue(50.1456)
+        self.e.on_stats_event("UpdateState", upd("g", ROSTER))
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
+        self.assertIsNone(self.e.view()["postgame"]["lag"])
 
     def test_mate_without_doubles_rank_does_not_borrow_casual_or_other_rank(self):
         self.queue(64.1, playlist=2)

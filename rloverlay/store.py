@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import statistics
 import threading
 import time
 from pathlib import Path
@@ -69,6 +70,11 @@ CREATE TABLE IF NOT EXISTS player_mmr_cache (
     division    TEXT,
     at          REAL NOT NULL,
     PRIMARY KEY (player_id, playlist)
+);
+CREATE TABLE IF NOT EXISTS region_pings (
+    region      TEXT NOT NULL,          -- serveur de matchmaking le plus proche ('EU', 'USE'…)
+    ms          REAL NOT NULL,
+    at          REAL NOT NULL
 );
 """
 
@@ -265,6 +271,18 @@ class Store:
                 break
             n += 1
         return first, n
+
+    # --- diagnostic réseau ----------------------------------------------------------------------
+
+    def add_region_ping(self, region: str, ms: float, at: float) -> None:
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO region_pings(region, ms, at) VALUES (?,?,?)", (region, ms, at))
+
+    def usual_ping(self, min_samples: int = 5, last: int = 20) -> float | None:
+        """Ton ping habituel : médiane des dernières mesures, None tant qu'il y en a trop peu."""
+        with self.lock:
+            ms = [r["ms"] for r in self.db.execute("SELECT ms FROM region_pings ORDER BY at DESC LIMIT ?", (last,))]
+        return statistics.median(ms) if len(ms) >= min_samples else None
 
     # --- panneau de statistiques ---------------------------------------------------------------
 

@@ -24,6 +24,12 @@ MAX_ROSTER_RETRIES = 2
 GOAL_SHOW_SEC = 6           # vitesse du but affichée en partie pendant ce délai
 UU_PER_SEC_MIN = 250        # au-delà, GoalSpeed est en unités Unreal/s (cm/s), pas en km/h
 MY_STATS = ("score", "goals", "assists", "saves", "shots", "demos")
+# Diagnostic de lag : la fin de partie ne signale que ce qui sort de l'ordinaire
+LAG_HITCHES = 3             # figeages du jeu dans une partie avant de les signaler…
+LAG_WORST_SEC = 0.4         # … ou un seul, s'il dure au moins ça
+PING_SAMPLES = 5            # mesures nécessaires pour connaître ton ping habituel
+PING_EXTRA_MS = 15          # ping signalé s'il dépasse l'habituel de 15 ms et de moitié
+DISCONNECT_LATE_SEC = 30    # une coupure lue juste après la fin compte pour la partie qui vient de finir
 
 
 def goal_kmh(speed) -> float | None:
@@ -68,6 +74,7 @@ class Engine:
         self._finished_guids: list[str] = []
         self._goal_record: float | None = None  # ton but le plus rapide (km/h), lu une fois dans la base
         self._goal_record_loaded = False
+        self.last_ping: dict | None = None     # ping de la dernière recherche : {"region", "ms", "usual", "at"}
 
     # ------------------------------------------------------------------ utilitaires internes --
 
@@ -92,6 +99,12 @@ class Engine:
                 self._refresh_own_mmr()
             elif ev.kind == "join" and not replay:
                 self._on_join(ev.data["playlist"])
+            elif ev.kind == "ping" and not replay:
+                usual = self.store.usual_ping(PING_SAMPLES)  # avant d'y ajouter la mesure du jour
+                self.store.add_region_ping(ev.data["region"], ev.data["ms"], time.time())
+                self.last_ping = {**ev.data, "usual": usual, "at": time.time()}
+            elif ev.kind == "disconnect" and not replay:
+                self._on_disconnect()
             elif ev.kind == "new_file":
                 self.queued = None
 
@@ -133,6 +146,14 @@ class Engine:
         q = self.queued
         if q is None or q["playlist"] != pl or now - q["at"] >= QUEUE_WINDOW_SEC:
             self.queued = {"playlist": pl, "at": now}
+
+    def _on_disconnect(self) -> None:
+        m, lf = self.match, self.last_finished
+        if m and not m.get("ended"):
+            m["health"]["disconnects"] += 1
+        elif lf and time.time() - lf["ended_at"] < DISCONNECT_LATE_SEC:
+            lf["health"]["disconnects"] += 1
+            self._touch()
 
     def _refresh_own_mmr(self) -> None:
         """En groupe, le log ne donne pas ton MMR : on le redemande dès la recherche."""
@@ -192,6 +213,13 @@ class Engine:
             elif name == "GoalScored":
                 if self.match:
                     self._on_goal(data)
+
+    def on_hitch(self, sec: float) -> None:
+        """Le flux de l'API s'est interrompu en pleine partie : le jeu a figé (voir statsapi.GapMeter)."""
+        with self.lock:
+            m = self.match
+            if self.phase == "match" and m and not m.get("ended") and "left_at" not in m:
+                m["health"]["hitches"].append(sec)
 
     def _on_goal(self, data: dict) -> None:
         m = self.match
@@ -313,12 +341,16 @@ class Engine:
         # Une valeur reçue après la prochaine partie ne peut plus corriger la précédente.
         self._pending_exact = [p for p in self._pending_exact if p["playlist"] != pl]
         before = self.mmr.get(pl, {}).get("mmr") if pl is not None else None
+        ping = None
+        if guid and self.last_ping and now - self.last_ping["at"] < QUEUE_WINDOW_SEC:
+            ping, self.last_ping = self.last_ping, None  # mesuré à la recherche qui a mené ici
         self.match = {
             "guid": guid, "playlist": pl, "ranked": is_ranked(pl), "started_at": now, "players": {},
             "my_team": None, "team_colours": {}, "score": [0, 0], "overtime": False, "arena": None,
             "ended": False,
             "mmr_before": before, "offline": not guid, "encounters": {},
             "remote_retry_at": now + REMOTE_ROSTER_RETRY_SEC, "remote_retries": 0,
+            "health": {"hitches": [], "disconnects": 0, "ping": ping},
         }
         self.phase = "match"
         return self.match
@@ -430,6 +462,7 @@ class Engine:
             "mmr_before": m["mmr_before"], "estimate": est,
             "mmr_after": (m["mmr_before"] + est) if est is not None else None, "exact": False,
             "ended_at": now, "players": list(m["players"].values()), "my_team": mine,
+            "health": m["health"],  # le même objet : une coupure lue en retard s'y ajoute encore
         }
         if self._ov_enabled("postgame"):
             self.phase = "postgame"
@@ -620,6 +653,22 @@ class Engine:
             return {"reason": "drop", "losses": None, "mmr_delta": d}
         return None
 
+    @staticmethod
+    def _lag(h: dict | None) -> dict | None:
+        """Alerte de fin de partie : côté PC (figeages), réseau (ping) et coupures, seulement si anormal."""
+        if not h:
+            return None
+        out = {}
+        hitches = h["hitches"]
+        if len(hitches) >= LAG_HITCHES or (hitches and max(hitches) >= LAG_WORST_SEC):
+            out["pc"] = {"count": len(hitches), "worst_ms": round(max(hitches) * 1000)}
+        p = h["ping"]
+        if p and p["usual"] is not None and p["ms"] - p["usual"] >= max(PING_EXTRA_MS, p["usual"] / 2):
+            out["net"] = {"region": p["region"], "ms": round(p["ms"]), "usual": round(p["usual"])}
+        if h["disconnects"]:
+            out["disconnects"] = h["disconnects"]
+        return out or None
+
     def _session_block(self, pl: int | None) -> dict:
         matches = self._derived_stats()["session"]
         counted = [m for m in matches if m["result"] in ("W", "L", "A")]
@@ -699,6 +748,7 @@ class Engine:
                     "rank_after": self._rank(lf["playlist"], after),
                     "me": lf.get("me"), "fastest_goal": lf.get("fastest_goal"),
                     "goal_record": lf.get("goal_record", False),
+                    "lag": self._lag(lf.get("health")),
                     "seconds_left": max(0, round(self.postgame_until - now)),
                 }
 

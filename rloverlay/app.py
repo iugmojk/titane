@@ -154,7 +154,7 @@ class App:
         self.log_path = log_path
         self.tailer = LogTailer(log_path, self.engine.on_log_event) if log_path else None
         self.stats = StatsApiClient(self.cfg["statsapi_host"], int(self.cfg["statsapi_port"]),
-                                    self.engine.on_stats_event, self.engine.on_stats_status)
+                                    self.engine.on_stats_event, self.engine.on_stats_status, self.engine.on_hitch)
 
         self.window = OverlayWindow(int(self.cfg.get("screen_index", 0)), float(self.cfg.get("ui_scale", 1.0)))
         self.hidden = False          # « Masquer / afficher tout »

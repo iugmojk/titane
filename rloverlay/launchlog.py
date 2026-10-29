@@ -4,7 +4,8 @@ On n'y prend que :
 - le compte connecté (pseudo + ID Epic/Steam),
 - le MMR interne (mu) et le mode à chaque lancement de recherche,
 - en groupe, la recherche lancée par un coéquipier et le mode de la partie rejointe,
-- la fin des parties classées.
+- la fin des parties classées,
+- pour le diagnostic de lag : le ping vers les serveurs de matchmaking et les coupures avec le serveur de partie.
 
 Le log contient aussi des jetons de connexion : on ne les lit pas, on ne les stocke jamais.
 """
@@ -33,6 +34,15 @@ RE_RANKED_DONE = re.compile(r"Party: Ranked Game Finished")
 RE_SEARCH_BY_OTHER = re.compile(r"Party: HandleSearchStatus StatusMessage\.SearchState=\(Searching\)")
 # Écrite chez chaque joueur au moment de rejoindre la partie, chef de groupe ou non
 RE_JOIN = re.compile(r"Online: TryToPlayOnlineWithAntiCheat .*?PlaylistId=\((\d+)\)")
+# Avant chaque recherche, en secondes par serveur (« EU9 (0.0221) ») ; 1.0000 = pas de réponse
+RE_REGION_PINGS = re.compile(r"Matchmaking: All Regions Pinged: (.*)")
+RE_REGION_PING = re.compile(r"\b([A-Z]+)\d* \((\d+(?:\.\d+)?)\)")
+# Liaison avec le serveur de partie : ouverte au premier paquet reçu, fermée avec une raison
+RE_CONN_OPEN = re.compile(r"NetComeGo: \S+ RECV first packet")
+RE_CONN_CLOSE = re.compile(r"NetComeGo: (?:\S+ Control channel closed, reason=(.+)|Close \S+ \S+ \S+ \S+ '([^']*)')")
+RE_CONN_TIMEOUT = re.compile(r"(?:DevNet|NetComeGo): .*\btimed out\b", re.IGNORECASE)
+# Raisons écrites à chaque fin de partie ou sortie volontaire ; toute autre raison est une coupure
+NORMAL_CLOSE = {"Disconnect command", "Control channel cleanup", "UNetConnection::CleanUp"}
 
 PLATFORM_MAP = {
     "epic": "epic",
@@ -66,7 +76,7 @@ def normalize_primary_id(primary_id: str | None) -> str | None:
 
 @dataclass
 class LogEvent:
-    kind: str  # "account" | "mmr" | "party_search" | "join" | "ranked_finished" | "new_file"
+    kind: str  # "account" | "mmr" | "party_search" | "join" | "ranked_finished" | "ping" | "disconnect" | "new_file"
     data: dict = field(default_factory=dict)
 
 
@@ -75,9 +85,11 @@ class LogParser:
 
     def __init__(self) -> None:
         self._pending: dict | None = None
+        self._connected = False  # liaison ouverte avec un serveur de partie
 
     def reset(self) -> None:
         self._pending = None
+        self._connected = False
 
     def feed(self, line: str) -> list[LogEvent]:
         out: list[LogEvent] = []
@@ -132,6 +144,26 @@ class LogParser:
         if m:
             out.append(LogEvent("join", {"playlist": int(m.group(1))}))
             return out
+
+        m = RE_REGION_PINGS.search(body)
+        if m:
+            # On garde le serveur le plus proche : celui où tu joues
+            pings = [(r, float(s) * 1000) for r, s in RE_REGION_PING.findall(m.group(1)) if float(s) < 1]
+            if pings:
+                region, ms = min(pings, key=lambda x: x[1])
+                out.append(LogEvent("ping", {"region": region, "ms": round(ms, 1)}))
+            return out
+        if RE_CONN_OPEN.search(body):
+            self._connected = True
+            return out
+        if self._connected:
+            m = RE_CONN_CLOSE.search(body)
+            if m or RE_CONN_TIMEOUT.search(body):
+                # Une seule coupure par liaison, même si le jeu écrit plusieurs lignes de fermeture
+                self._connected = False
+                if not m or (m.group(1) or m.group(2) or "").strip() not in NORMAL_CLOSE:
+                    out.append(LogEvent("disconnect"))
+                return out
 
         if RE_RANKED_DONE.search(body):
             out.append(LogEvent("ranked_finished"))

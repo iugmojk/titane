@@ -11,8 +11,14 @@ import codecs
 import json
 import socket
 import threading
+import time
 import traceback
 from typing import Callable
+
+HITCH_SEC = 0.15  # au-delà, l'image qui tarde se voit à l'écran
+PAUSE_SEC = 5.0   # au-delà, c'est un chargement ou une pause, pas un figeage
+# Envoyés en plein jeu : ils ne coupent pas la mesure entre deux UpdateState (but, ralenti, pause… si)
+IN_PLAY_EVENTS = frozenset({"UpdateState", "BallHit", "ClockUpdatedSeconds", "StatfeedEvent", "CrossbarHit"})
 
 
 class JsonStreamFramer:
@@ -62,6 +68,27 @@ def decode_envelope(obj: object) -> tuple[str, dict] | None:
     return event, data
 
 
+class GapMeter:
+    """Figeages du jeu, vus de l'extérieur : le jeu envoie UpdateState à cadence fixe (PacketSendRate)
+    depuis sa boucle principale, donc un trou dans le flux est une image qui a tardé. Si le retard vient
+    de l'app, les messages s'accumulent dans le socket et arrivent groupés : ce trou-là ne compte pas."""
+
+    def __init__(self) -> None:
+        self.last: float | None = None
+
+    def feed(self, at: float, events: list[str]) -> float | None:
+        """Événements d'un paquet reçu à `at` (horloge monotone, s) ; renvoie la durée du figeage ou None."""
+        if not events:
+            return None
+        if any(e not in IN_PLAY_EVENTS for e in events):
+            self.last = None
+            return None
+        gap, self.last = (at - self.last if self.last is not None else None), at
+        if gap is None or not HITCH_SEC <= gap <= PAUSE_SEC or events.count("UpdateState") > 1:
+            return None
+        return gap
+
+
 class StatsApiClient(threading.Thread):
     """Se connecte à l'API, se reconnecte tout seul (le jeu peut être lancé après l'app)."""
 
@@ -71,11 +98,13 @@ class StatsApiClient(threading.Thread):
         port: int,
         on_event: Callable[[str, dict], None],
         on_status: Callable[[bool], None] | None = None,
+        on_hitch: Callable[[float], None] | None = None,
     ):
         super().__init__(daemon=True, name="StatsApiClient")
         self.host, self.port = host, port
         self.on_event = on_event
         self.on_status = on_status or (lambda connected: None)
+        self.on_hitch = on_hitch or (lambda sec: None)  # figeage du jeu (durée en s), voir GapMeter
         self._stop = threading.Event()
         self._sock: socket.socket | None = None
 
@@ -109,6 +138,7 @@ class StatsApiClient(threading.Thread):
     def _read_loop(self, s: socket.socket) -> None:
         framer = JsonStreamFramer()
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        meter = GapMeter()
         while not self._stop.is_set():
             try:
                 chunk = s.recv(65536)
@@ -116,10 +146,12 @@ class StatsApiClient(threading.Thread):
                 continue
             if not chunk:
                 return  # le jeu a fermé la connexion
-            for obj in framer.feed(decoder.decode(chunk)):
-                env = decode_envelope(obj)
-                if env:
-                    try:
-                        self.on_event(*env)
-                    except Exception:  # un bug d'affichage ne doit pas couper la connexion
-                        traceback.print_exc()
+            at = time.perf_counter()
+            envs = [env for env in map(decode_envelope, framer.feed(decoder.decode(chunk))) if env]
+            hitch = meter.feed(at, [name for name, _ in envs])
+            calls = ([(self.on_hitch, (hitch,))] if hitch is not None else []) + [(self.on_event, env) for env in envs]
+            for fn, args in calls:
+                try:
+                    fn(*args)
+                except Exception:  # un bug d'affichage ne doit pas couper la connexion
+                    traceback.print_exc()

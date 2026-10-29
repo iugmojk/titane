@@ -471,11 +471,12 @@
   #postgame .mystats { display: flex; justify-content: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
   .chip.rec, .cx-pill.rec { color: #ffd166; } .chip.rec b { color: #ffd166; }
   .cx-pill.rec { background: rgba(255,209,102,.16); }
-  .tilt { margin-top: 12px; font-size: 12.5px; color: var(--muted); padding: 7px 11px; border-radius: 10px; text-align: center;
+  .tilt, .lag { margin-top: 12px; font-size: 12.5px; color: var(--muted); padding: 7px 11px; border-radius: 10px; text-align: center;
           background: color-mix(in srgb, var(--abandon) 12%, transparent); border: 1px solid color-mix(in srgb, var(--abandon) 35%, transparent); }
-  .tilt b { color: var(--text); font-weight: 650; }
-  .cx.cx-tilt { margin-top: 6px; }
-  .cx-tilt .cx-sub b { color: var(--abandon); }
+  .tilt b, .lag b { color: var(--text); font-weight: 650; }
+  .lag + .tilt, .tilt + .lag { margin-top: 6px; }
+  .cx.cx-tilt, .cx.cx-lag { margin-top: 6px; }
+  .cx-tilt .cx-sub b, .cx-lag .cx-sub b { color: var(--abandon); }
 
   /* --- changement de rang : éclat à la couleur du nouveau rang, nouveau logo qui arrive en tournant --- */
   /* z-index négatif : sous le contenu mais au-dessus du fond du panneau (qui crée son contexte d'empilement) */
@@ -595,6 +596,16 @@ function tiltText(t) {
   const why = t.reason === "streak" ? `<b>${t.losses} défaites d'affilée</b>` : `<b>${sign(t.mmr_delta)} MMR</b> sur la session`;
   return `☕ ${why} · une petite pause ?`;
 }
+/* Diagnostic de lag : seulement ce qui est sorti de l'ordinaire pendant la partie */
+function lagText(l) {
+  if (!l) return "";
+  const ms = (v) => v >= 1000 ? `${(v / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s` : `${v} ms`;
+  const parts = [];
+  if (l.disconnects) parts.push(`<b>Coupure</b> avec le serveur${l.disconnects > 1 ? ` (×${l.disconnects})` : ""}`);
+  if (l.net) parts.push(`Réseau : ping ${esc(l.net.region)} <b>${l.net.ms} ms</b> (d'habitude ${l.net.usual})`);
+  if (l.pc) parts.push(`PC : <b>${l.pc.count} ${l.pc.count > 1 ? "figeages" : "figeage"}</b> du jeu, jusqu'à ${ms(l.pc.worst_ms)}`);
+  return `⚠ ${parts.join(" · ")}`;
+}
 
 /* Changement de rang ou de division : animé une seule fois par fin de partie */
 const DIV_ORDER = ["I", "II", "III", "IV"];
@@ -680,6 +691,7 @@ function renderPostgame(s) {
       <div style="font-size:12px;color:var(--muted)">${ra.next_rank ? `${esc(ra.next_rank)} dans <b class="num" style="color:var(--text)">${ra.next_rank_in}</b>` : "Rang maximum"}</div></div></div>${promo}
       <div class="prog">${progress(ra)}</div>` : ""}
     <div class="stats">${sessionChip(s.session)}${streakChip(s.streak)}${deltaChip(s.session && s.session.mmr_delta)}</div>
+    ${p.lag ? `<div class="lag">${lagText(p.lag)}</div>` : ""}
     ${s.tilt && p.result !== "W" ? `<div class="tilt">${tiltText(s.tilt)}</div>` : ""}
     <div class="timer" id="pg-timer"></div>`;
   startTimer(p);
@@ -888,7 +900,8 @@ function renderPostgameCompact(s) {
       ${ra ? `<span class="sep"></span>${withClass(badge(ra, 24), rc && rc.badgeClass)}<span class="cx-sub"><b>${esc(shortRank(ra.name))}${ra.division ? " · " + ra.division : ""}</b></span>` : ""}
       ${pill}
       ${streakMini(s.streak)}
-    </div>${s.tilt && p.result !== "W" ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}<div class="timer" id="pg-timer"></div>`;
+    </div>${p.lag ? `<div class="cx cx-lag"><span class="cx-sub">${lagText(p.lag)}</span></div>` : ""}${
+      s.tilt && p.result !== "W" ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}<div class="timer" id="pg-timer"></div>`;
   startTimer(p);
 }
 
@@ -1074,6 +1087,12 @@ var DEMO = (() => {
       postgame: { result: "L", score_my: 1, score_opp: 2, overtime: false, playlist: base.playlist, mmr_before: 1103, mmr_after: 1093,
                   exact: true, delta: -10, rank_before: C1, rank_after: rank("Champion I", "champion", 16, "I", 0.15, 2, 102, "Champion II"), seconds_left: 25,
                   me: { score: 298, goals: 1, assists: 0, saves: 1, shots: 3, demos: 0 }, fastest_goal: 96.1 },
+      visible: { postgame: true } },
+    "Lag": { ...base, phase: "postgame", streak: { type: "L", count: 1 },
+      postgame: { result: "L", score_my: 2, score_opp: 3, overtime: false, playlist: base.playlist, mmr_before: 1103, mmr_after: 1094,
+                  exact: true, delta: -9, rank_before: C1, rank_after: rank("Champion I", "champion", 16, "I", 0.18, 4, 101, "Champion II"), seconds_left: 25,
+                  me: { score: 344, goals: 1, assists: 1, saves: 2, shots: 3, demos: 0 },
+                  lag: { pc: { count: 4, worst_ms: 620 }, net: { region: "EU", ms: 48, usual: 24 } } },
       visible: { postgame: true } },
     "Freeplay": { ...base, phase: "freeplay", visible: { session: true } },
     "Tout": { ...base, phase: "match", visible: { ingame: true, players: true, session: true } },

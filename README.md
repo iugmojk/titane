@@ -65,6 +65,18 @@ ses exemples ressemblent à des km/h : une valeur au-delà de 250 est convertie 
 un message discret apparaît sur l'écran de fin (après une défaite) et sur l'overlay de session. Il s'efface
 dès que la session repart.
 
+**Diagnostic de lag.** L'écran de fin ajoute une ligne ⚠ seulement quand la partie sort de l'ordinaire :
+- *PC* : 3 figeages du jeu ou plus, ou un seul d'au moins 0,4 s. Un figeage, c'est l'API de stats qui se tait
+  plus de 0,15 s alors qu'elle envoie `PacketSendRate` messages par seconde depuis la boucle du jeu. Les messages
+  arrivés groupés (retard de l'app, pas du jeu), les buts, ralentis et pauses ne comptent pas.
+- *Réseau* : le ping vers le serveur de matchmaking le plus proche, que le jeu écrit dans `Launch.log` à chaque
+  recherche, dépasse ton habituel (médiane des 20 dernières recherches, à partir de 5) de 15 ms et de moitié.
+- *Coupure* : la liaison avec le serveur de partie se ferme pour une autre raison qu'une fin de partie ou
+  une sortie volontaire.
+
+Le ping et la perte de paquets mesurés par le jeu en partie ne sont exposés nulle part : pour ceux-là,
+Paramètres du jeu → Interface → graphiques de performance.
+
 **Promotion.** Un changement de rang ou de division en fin de partie est animé une fois : éclat à la couleur
 du nouveau rang et logo qui arrive en tournant (plus sobre pour une rétrogradation). Les animations sont
 coupées si Windows demande de réduire les animations.
