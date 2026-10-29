@@ -62,7 +62,11 @@ qui reprend le style le plus utilisé des anciens réglages par overlay).
 
 Habillages du même contenu sur une ligne :
 
-- **Esport** : bandeau incliné façon broadcast, liseré à la couleur du rang.
+- **Esport** : bandeau incliné façon broadcast, liseré à la couleur du rang. Variantes :
+  - **Esport équipe** : bandeau teinté de la couleur de ton camp (bleu ou orange).
+  - **Esport rang** : bandeau plein à la couleur de ton rang, liseré blanc.
+  - **Esport clair** : bandeau blanc, texte sombre.
+  - **Esport duo** : le chiffre clé (MMR, verdict, MMR des joueurs) dans un bloc incliné coloré.
 - **Néon** : fond sombre, contour et chiffres lumineux à la couleur du rang.
 - **Clair** : verre blanc, texte sombre.
 - **Contour** : presque transparent, simple liseré blanc.
@@ -75,7 +79,7 @@ Habillages du même contenu sur une ligne :
 - **Contraste élevé** : noir, blanc, jaune et rose, plus gros, symboles en plus des couleurs.
 - **Pastilles** : plus de panneau, chaque info dans sa propre capsule.
 
-Et deux variantes de la carte détaillée : **Carte néon** et **Carte claire**.
+Et trois variantes de la carte détaillée : **Carte néon**, **Carte claire** et **Carte esport**.
 
 Un style inconnu (config éditée à la main) retombe sur Compact. Pour les comparer sans le jeu :
 `overlay.html?demo&icons&scene=Galerie`, puis le sélecteur de style de la barre de démo.

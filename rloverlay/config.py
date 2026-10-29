@@ -24,7 +24,8 @@ ANCHOR_LABELS = {
 }
 # L'ordre des trois premiers est stable (anciennes configs) ; les suivants habillent les mêmes mises en page
 STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
-          "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills"]
+          "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills",
+          "esport-team", "esport-rank", "esport-light", "esport-duo", "card-esport"]
 STYLE_LABELS = {
     "compact": "Compact (une ligne, fond discret)",
     "minimal": "Minimal (texte seul, sans fond)",
@@ -43,6 +44,11 @@ STYLE_LABELS = {
     "ticker": "Ticker (cotation boursière, chasse fixe)",
     "contrast": "Contraste élevé (noir, blanc, jaune)",
     "pills": "Pastilles (une capsule par info)",
+    "esport-team": "Esport équipe (bandeau aux couleurs de ton camp)",
+    "esport-rank": "Esport rang (bandeau plein à la couleur du rang)",
+    "esport-light": "Esport clair (bandeau blanc, texte sombre)",
+    "esport-duo": "Esport duo (chiffre clé dans un bloc coloré)",
+    "card-esport": "Carte esport (détaillée)",
 }
 OVERLAY_LABELS = {
     "ingame": "En partie",

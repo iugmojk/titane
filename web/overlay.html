@@ -197,6 +197,44 @@
   .st-esport .cx-sub, .st-esport .cx-prow .en { text-transform: uppercase; font-size: 11px; letter-spacing: .07em; font-weight: 600; }
   .st-esport .cx .sep { width: 2px; transform: skewX(-16deg); background: rgba(255,255,255,.22); }
   .st-esport .cx-team { border-left-width: 4px; }
+  /* Variantes d'Esport : elles portent aussi la classe st-esport et n'en changent que les couleurs */
+  /* Esport équipe : bandeau teinté de la couleur de ton camp (du rang hors match) */
+  .st-esport-team { --tmc: var(--tm, var(--rc, var(--accent)));
+    background: linear-gradient(100deg, color-mix(in srgb, var(--tmc) 55%, #070a18), rgba(8,12,30,.94) 72%) !important; }
+  .st-esport-team::after { background: var(--tmc); }
+  .st-esport-team .cx .sep { background: color-mix(in srgb, var(--tmc) 50%, rgba(255,255,255,.2)); }
+  /* Esport rang : bandeau plein à la couleur de ton rang, liseré blanc */
+  .st-esport-rank { --rk: var(--myrc, var(--rc, var(--accent))); --muted: color-mix(in srgb, var(--rk) 25%, #fff);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--rk) 70%, #0a0c16), color-mix(in srgb, var(--rk) 30%, #0a0c16)) !important; }
+  .st-esport-rank::after { background: #fff; }
+  .st-esport-rank .cx .sep { background: rgba(255,255,255,.35); }
+  .st-esport-rank .cx-pill { background: rgba(0,0,0,.28); }
+  .st-esport-rank .cx-prow .nm { color: #fff; }
+  /* Esport clair : bandeau blanc, texte sombre, liseré à la couleur du rang */
+  .st-esport-light { --text: #121624; --muted: #4b5468; --faint: #7a8296; --line: rgba(10,20,40,.12);
+    --win: #0d9467; --loss: #d23a3a; --abandon: #d96a12; color: var(--text);
+    background: linear-gradient(100deg, #ffffff, #dde3f0) !important; }
+  .st-esport-light .cx-mmr { text-shadow: none; }
+  .st-esport-light .cx .sep { background: rgba(10,20,40,.2); }
+  .st-esport-light .cx-pill { background: rgba(10,20,40,.08); }
+  .st-esport-light :is(.cx-prow .nm, .cx-prow.me .nm, .cx-prow .mm) { color: var(--text); }
+  .st-esport-light .bar { background: rgba(10,20,40,.12); }
+  /* Esport duo : le chiffre clé dans un bloc incliné coloré (rang, verdict, ou équipe pour les joueurs) */
+  .st-esport-duo :is(.cx-main, .cx-verdict, .cx-prow .mm) { color: #fff; padding: 3px 16px 3px 12px;
+    background: color-mix(in srgb, var(--tc, var(--rc, var(--accent))) 78%, #000);
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+  .st-esport-duo .cx-main .cx-sub { color: rgba(255,255,255,.85); }
+  .st-esport-duo .cx-verdict { padding: 4px 16px 4px 12px; }
+  .st-esport-duo .cx-prow { grid-template-columns: 22px 138px 64px auto; }
+  .st-esport-duo .cx-prow .mm { padding: 1px 12px 1px 8px; text-align: center; }
+  .st-esport-duo .cx-team { border-left: none; padding-left: 0; }
+  /* Carte esport : la carte détaillée en bandeau incliné, angles vifs */
+  .st-card-esport :is(.mmr, .verdict, .rankname, .to, .rn) { font-style: italic; text-transform: uppercase; }
+  .st-card-esport :is(.label, .chip, .promo) { font-style: italic; }
+  .st-card-esport :is(.chip, .cell, .m, .row, .team, .delta, .m .res) { border-radius: 0 !important; }
+  .st-card-esport :is(.bar, .bar > i) { border-radius: 0; }
+  .st-card-esport .bar { transform: skewX(-20deg); }
+  .st-card-esport .team { border-left-width: 4px; }
   /* Néon : contour et chiffres lumineux à la couleur du rang */
   :is(.st-neon, .st-card-neon) { background: rgba(4,6,16,.8) !important; border: 1px solid var(--rc, var(--accent)) !important;
     box-shadow: 0 0 12px color-mix(in srgb, var(--rc, var(--accent)) 65%, transparent),
@@ -517,8 +555,12 @@ function renderSession(s) {
 
 /* --- styles : un seul pour tous les overlays (config « overlay_style », recopié dans chaque entrée de layout) --- */
 const ALL_STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "arcade", "icon",
-                    "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills"];
-const STYLE_BASE = { card: "card", "card-neon": "card", "card-light": "card" };
+                    "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills",
+                    "esport-team", "esport-rank", "esport-light", "esport-duo", "card-esport"];
+const STYLE_BASE = { card: "card", "card-neon": "card", "card-light": "card", "card-esport": "card" };
+// Variantes : la classe du style parent s'ajoute à la leur
+const STYLE_PARENT = { "esport-team": "esport", "esport-rank": "esport", "esport-light": "esport", "esport-duo": "esport",
+                       "card-esport": "esport" };
 const styleOf = (s, k) => {
   const st = (((s.layout || {})[k] || {}).style) || DEFAULT_LAYOUT[k].style;
   return ALL_STYLES.includes(st) ? st : "compact";
@@ -648,6 +690,7 @@ function applyLayout(layout) {
     const st = ALL_STYLES.includes(L.style) ? L.style : "compact";
     [...el.classList].filter((c) => c.startsWith("st-") || c.startsWith("base-")).forEach((c) => el.classList.remove(c));
     el.classList.add(`st-${st}`, `base-${STYLE_BASE[st] || "compact"}`);
+    if (STYLE_PARENT[st]) el.classList.add(`st-${STYLE_PARENT[st]}`);
     el.style.setProperty("--op", String(Math.max(0.15, Math.min(1, Number(L.opacity) || 1))));
   }
 }
