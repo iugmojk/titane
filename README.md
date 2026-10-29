@@ -31,7 +31,9 @@ Pour ajouter **RLOverlay** au menu Démarrer :
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-start-menu.ps1`.
 Le raccourci ouvre les paramètres sans console. Le même logo est utilisé dans la
 barre des tâches pour la fenêtre des paramètres et dans la zone de notification
-quand l'overlay tourne en arrière-plan. Relancer le script après un déplacement du projet.
+quand l'overlay tourne en arrière-plan. Relancer le script après un déplacement du projet
+ou un changement de logo, depuis un PowerShell ordinaire qui accède à ton `%APPDATA%` habituel
+pour que le raccourci apparaisse dans ton menu Démarrer.
 
 ## Paramètres
 

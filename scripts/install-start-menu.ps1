@@ -20,4 +20,6 @@ $shortcut.WorkingDirectory = $projectRoot
 $shortcut.IconLocation = "$iconPath,0"
 $shortcut.Description = 'RLOverlay - overlay Rocket League'
 $shortcut.Save()
+# Windows met les icônes en cache par chemin : sans ça, un nouveau logo au même chemin reste invisible
+& "$env:SystemRoot\System32\ie4uinit.exe" -show
 Write-Output "Raccourci installé : $shortcutPath"
