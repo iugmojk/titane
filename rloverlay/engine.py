@@ -21,6 +21,17 @@ MAX_REMOTE_MATCH_DELTA = 40  # au-delà, impossible d'attribuer la valeur serveu
 REMOTE_ROSTER_RETRY_SEC = 30
 PLAYER_MMR_MEMORY_SEC = 6 * 3600  # MMR d'un autre joueur réutilisé sans requête pendant ce délai
 MAX_ROSTER_RETRIES = 2
+GOAL_SHOW_SEC = 6           # vitesse du but affichée en partie pendant ce délai
+UU_PER_SEC_MIN = 250        # au-delà, GoalSpeed est en unités Unreal/s (cm/s), pas en km/h
+MY_STATS = ("score", "goals", "assists", "saves", "shots", "demos")
+
+
+def goal_kmh(speed) -> float | None:
+    """Vitesse du but en km/h. La doc Psyonix annonce des unités Unreal/s, ses exemples (87,3) ressemblent
+    à des km/h : la balle ne dépassant pas ~6000 uu/s (216 km/h), une valeur au-delà de 250 est en uu/s."""
+    if not isinstance(speed, (int, float)) or isinstance(speed, bool) or not math.isfinite(speed) or speed <= 0:
+        return None
+    return round(speed * 0.036 if speed > UU_PER_SEC_MIN else float(speed), 1)
 
 
 class Engine:
@@ -55,6 +66,8 @@ class Engine:
         self._own_refresh_at = 0.0
         self._derived: dict | None = None      # cache des stats tirées de la base
         self._finished_guids: list[str] = []
+        self._goal_record: float | None = None  # ton but le plus rapide (km/h), lu une fois dans la base
+        self._goal_record_loaded = False
 
     # ------------------------------------------------------------------ utilitaires internes --
 
@@ -89,6 +102,7 @@ class Engine:
         self.store.upsert_account(acc_id, name)
         self.mmr = {pl: {"mmr": v, "mu": None, "tier": None, "at": 0, "source": "history"}
                     for pl, v in self.store.latest_mmr_by_playlist(acc_id).items()}
+        self._goal_record_loaded = False
         self._touch(derived=True)
 
     def _on_mmr(self, d: dict, replay: bool) -> None:
@@ -177,15 +191,34 @@ class Engine:
                     self._on_destroyed(defer=False)
             elif name == "GoalScored":
                 if self.match:
-                    self.match["last_goal"] = {
-                        "scorer": (data.get("Scorer") or {}).get("Name"),
-                        "team": (data.get("Scorer") or {}).get("TeamNum"),
-                        "speed": data.get("GoalSpeed"),
-                        "at": time.time(),
-                    }
-                    team = self.match["last_goal"]["team"]
-                    self.on_goal(team, self.match["my_team"], self.match["team_colours"].get(team))
-                    self._touch()
+                    self._on_goal(data)
+
+    def _on_goal(self, data: dict) -> None:
+        m = self.match
+        scorer = data.get("Scorer") or {}
+        team, kmh = scorer.get("TeamNum"), goal_kmh(data.get("GoalSpeed"))
+        # Le buteur n'a pas d'identifiant : on le reconnaît à son nom et à son équipe
+        mine = any(p["is_me"] and p["name"] == scorer.get("Name") and p["team"] == team
+                   for p in m["players"].values())
+        record = False
+        if mine and kmh is not None and self.account and not m["offline"]:  # les parties hors ligne ne sont pas gardées
+            # Le record se bat contre les parties précédentes, pas contre un autre but du même match
+            before = m.setdefault("goal_record_before", self._fastest_goal())
+            record = before is not None and kmh > before
+            if self._goal_record is None or kmh > self._goal_record:
+                self._goal_record = kmh
+        goal = {"scorer": scorer.get("Name"), "team": team, "speed": data.get("GoalSpeed"), "kmh": kmh,
+                "mine": mine, "record": record, "at": time.time()}
+        m["last_goal"] = goal
+        m.setdefault("goals", []).append(goal)
+        self.on_goal(team, m["my_team"], m["team_colours"].get(team))
+        self._touch()
+
+    def _fastest_goal(self) -> float | None:
+        if not self._goal_record_loaded and self.account:
+            self._goal_record = self.store.fastest_goal(self.account["id"])
+            self._goal_record_loaded = True
+        return self._goal_record
 
     def _on_update(self, d: dict) -> None:
         guid = d.get("MatchGuid") or ""
@@ -379,15 +412,20 @@ class Engine:
                 "mmr_before": m["mmr_before"],
                 "mmr_after": (m["mmr_before"] + est) if est is not None else None,
                 "mmr_exact": 0, "arena": m["arena"],
-            }, list(m["players"].values()))
+            }, list(m["players"].values()), m.get("goals", []))
             if has_mmr:
                 self._pending_exact.append({"match_id": match_id, "playlist": pl, "ended_at": now})
                 self._pending_exact = self._pending_exact[-5:]
                 self._remote_self_at = now + REMOTE_SELF_DELAY_SEC
                 self._remote_self_retried = False
 
+        me = next((p for p in m["players"].values() if p["is_me"]), None)
+        my_goals = [g["kmh"] for g in m.get("goals", []) if g["mine"] and g["kmh"] is not None]
         self.last_finished = {
             "match_id": match_id, "playlist": pl, "ranked": m["ranked"], "result": result,
+            "me": {k: me.get(k) for k in MY_STATS} if me else None,
+            "fastest_goal": max(my_goals) if my_goals else None,
+            "goal_record": any(g["record"] for g in m.get("goals", [])),
             "score_my": score_my, "score_opp": score_opp, "overtime": m["overtime"],
             "mmr_before": m["mmr_before"], "estimate": est,
             "mmr_after": (m["mmr_before"] + est) if est is not None else None, "exact": False,
@@ -473,6 +511,10 @@ class Engine:
                 blocked = self.remote_error and any(f"HTTP {code}" in self.remote_error for code in (401, 403, 429))
                 if missing and not blocked:
                     self.remote.request(missing)
+            goal = self.match and self.match.get("last_goal")
+            if goal and not goal.get("expired") and now - goal["at"] >= GOAL_SHOW_SEC:
+                goal["expired"] = True
+                self._touch()
             if self.match and not self.match.get("ended") and "left_at" in self.match \
                     and now - self.match["left_at"] >= LEAVE_GRACE_SEC:
                 self._finalize(None)
@@ -565,6 +607,19 @@ class Engine:
             return 11
         return max(self.mmr, key=lambda p: self.mmr[p].get("at", 0)) if self.mmr else None
 
+    def _tilt(self, session: dict, streak: dict) -> dict | None:
+        """Pause conseillée : assez de défaites d'affilée, ou une chute de MMR sur la session."""
+        t = self.cfg.get("tilt") or {}
+        if not t.get("enabled", True):
+            return None
+        losses, drop = int(t.get("losses", 3) or 0), int(t.get("mmr_drop", 40) or 0)
+        if losses and streak.get("type") == "L" and streak.get("count", 0) >= losses:
+            return {"reason": "streak", "losses": streak["count"], "mmr_delta": session.get("mmr_delta")}
+        d = session.get("mmr_delta")
+        if drop and d is not None and d <= -drop:
+            return {"reason": "drop", "losses": None, "mmr_delta": d}
+        return None
+
     def _session_block(self, pl: int | None) -> dict:
         matches = self._derived_stats()["session"]
         counted = [m for m in matches if m["result"] in ("W", "L", "A")]
@@ -586,6 +641,7 @@ class Engine:
             cur = self.mmr.get(pl) if pl is not None else None
             my_mmr = cur["mmr"] if cur else None
             m = self.match
+            session_block, streak = self._session_block(pl), self._streak(pl)
 
             base = {
                 "account": self.account,
@@ -595,8 +651,9 @@ class Engine:
                 "mmr": my_mmr,
                 "mmr_source": cur["source"] if cur else None,
                 "rank": self._rank(pl, my_mmr, cur.get("tier") if cur else None),
-                "streak": self._streak(pl),
-                "session": self._session_block(pl),
+                "streak": streak,
+                "session": session_block,
+                "tilt": self._tilt(session_block, streak),
                 "remote": {"enabled": bool(self.remote is not None and getattr(self.remote, "enabled", False)),
                            "error": self.remote_error},
                 "hotkeys": {"players": self._binding_label("players"),
@@ -620,7 +677,10 @@ class Engine:
 
             ingame = None
             if m is not None:
-                ingame = {"score": m["score"], "my_team": m["my_team"], "overtime": m["overtime"],
+                g = m.get("last_goal")
+                goal = {k: g[k] for k in ("kmh", "mine", "record", "team", "scorer", "at")} \
+                    if g and g["kmh"] is not None and now - g["at"] < GOAL_SHOW_SEC else None
+                ingame = {"score": m["score"], "my_team": m["my_team"], "overtime": m["overtime"], "goal": goal,
                           "time": m.get("time"), "offline": m["offline"],
                           "playlist": {"id": m["playlist"], "name": playlist_name(m["playlist"]),
                                        "ranked": m["ranked"]}}
@@ -637,6 +697,8 @@ class Engine:
                     "delta": round(after - lf["mmr_before"]) if after is not None and lf["mmr_before"] is not None else None,
                     "rank_before": self._rank(lf["playlist"], lf["mmr_before"]),
                     "rank_after": self._rank(lf["playlist"], after),
+                    "me": lf.get("me"), "fastest_goal": lf.get("fastest_goal"),
+                    "goal_record": lf.get("goal_record", False),
                     "seconds_left": max(0, round(self.postgame_until - now)),
                 }
 

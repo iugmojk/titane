@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS match_players (
     mmr         REAL
 );
 CREATE INDEX IF NOT EXISTS idx_mp_player ON match_players(player_id);
+CREATE TABLE IF NOT EXISTS match_goals (
+    match_id    INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    team        INTEGER,
+    mine        INTEGER NOT NULL DEFAULT 0,  -- but marqué par toi
+    speed_kmh   REAL,                   -- vitesse de la balle sur la ligne de but
+    at          REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_goals_match ON match_goals(match_id);
 CREATE TABLE IF NOT EXISTS mmr_snapshots (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id  TEXT NOT NULL,
@@ -186,7 +194,7 @@ class Store:
 
     # --- parties -----------------------------------------------------------------------------
 
-    def save_match(self, m: dict, players: list[dict]) -> int:
+    def save_match(self, m: dict, players: list[dict], goals: list[dict] = ()) -> int:
         with self.lock, self.db:
             cur = self.db.execute(
                 "INSERT INTO matches(guid, account_id, playlist, ranked, started_at, ended_at, my_team, score_my,"
@@ -205,7 +213,19 @@ class Store:
                     for p in players
                 ],
             )
+            self.db.executemany(
+                "INSERT INTO match_goals(match_id, team, mine, speed_kmh, at) VALUES (?,?,?,?,?)",
+                [(mid, g.get("team"), int(bool(g.get("mine"))), g.get("kmh"), g["at"]) for g in goals],
+            )
             return int(mid)
+
+    def fastest_goal(self, acc_id: str) -> float | None:
+        """Ton but le plus rapide enregistré, tous modes (km/h)."""
+        with self.lock:
+            r = self.db.execute(
+                "SELECT MAX(g.speed_kmh) AS v FROM match_goals g JOIN matches m ON m.id = g.match_id"
+                " WHERE m.account_id = ? AND g.mine = 1", (acc_id,)).fetchone()
+        return r["v"] if r else None
 
     def set_match_mmr_after(self, match_id: int, mmr_after: float, exact: bool) -> None:
         with self.lock, self.db:
@@ -252,9 +272,13 @@ class Store:
         """Toutes les parties terminées et tous les points de MMR du compte, du plus ancien au plus récent."""
         with self.lock:
             matches = self.db.execute(
-                "SELECT id, playlist, ranked, started_at, ended_at, result, score_my, score_opp, overtime,"
-                " mmr_before, mmr_after, mmr_exact FROM matches WHERE account_id = ? AND ended_at IS NOT NULL"
-                " ORDER BY ended_at, id", (acc_id,)).fetchall()
+                "SELECT m.id, m.playlist, m.ranked, m.started_at, m.ended_at, m.result, m.score_my, m.score_opp,"
+                " m.overtime, m.mmr_before, m.mmr_after, m.mmr_exact,"
+                " me.score, me.goals, me.assists, me.saves, me.shots, me.demos,"
+                " (SELECT MAX(g.speed_kmh) FROM match_goals g WHERE g.match_id = m.id AND g.mine = 1) AS fastest"
+                " FROM matches m LEFT JOIN match_players me ON me.match_id = m.id AND me.is_me = 1"
+                " WHERE m.account_id = ? AND m.ended_at IS NOT NULL"
+                " GROUP BY m.id ORDER BY m.ended_at, m.id", (acc_id,)).fetchall()
             points = self.db.execute(
                 "SELECT playlist, mmr, source, at FROM mmr_snapshots WHERE account_id = ? ORDER BY at, id",
                 (acc_id,)).fetchall()

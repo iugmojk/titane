@@ -467,6 +467,39 @@
   #postgame.studio-layout .cx { flex-wrap: wrap; white-space: normal; }
   #postgame.studio-layout .cx-verdict { font-size: 23px; }
 
+  /* --- tes stats, vitesse du but, pause conseillée --------------------------------------------- */
+  #postgame .mystats { display: flex; justify-content: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .chip.rec, .cx-pill.rec { color: #ffd166; } .chip.rec b { color: #ffd166; }
+  .cx-pill.rec { background: rgba(255,209,102,.16); }
+  .tilt { margin-top: 12px; font-size: 12.5px; color: var(--muted); padding: 7px 11px; border-radius: 10px; text-align: center;
+          background: color-mix(in srgb, var(--abandon) 12%, transparent); border: 1px solid color-mix(in srgb, var(--abandon) 35%, transparent); }
+  .tilt b { color: var(--text); font-weight: 650; }
+  .cx.cx-tilt { margin-top: 6px; }
+  .cx-tilt .cx-sub b { color: var(--abandon); }
+
+  /* --- changement de rang : éclat à la couleur du nouveau rang, nouveau logo qui arrive en tournant --- */
+  /* z-index négatif : sous le contenu mais au-dessus du fond du panneau (qui crée son contexte d'empilement) */
+  .burst { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; overflow: hidden; }
+  .burst::before { content: ""; position: absolute; left: 50%; top: 50%; width: 140%; aspect-ratio: 1; margin: -70% 0 0 -70%;
+    border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--cc) 60%, transparent) 0, transparent 62%);
+    animation: burst 1.8s ease-out both; }
+  .burst::after { content: ""; position: absolute; inset: 0; transform: translateX(-110%);
+    background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.32) 50%, transparent 65%);
+    animation: sweep 1.1s .4s ease-in-out both; }
+  .burst.div::before { animation-duration: 1.3s; opacity: .6; }
+  .burst:is(.div, .down)::after { display: none; }
+  @keyframes burst { 0% { transform: scale(.15); opacity: 0; } 20% { opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+  @keyframes sweep { to { transform: translateX(110%); } }
+  .rank-in { animation: rankin 1s cubic-bezier(.2,1.5,.35,1) .15s both; filter: drop-shadow(0 0 10px var(--cc)); }
+  @keyframes rankin { 0% { transform: scale(.3) rotate(-30deg); opacity: 0; } 55% { opacity: 1; } 100% { transform: none; } }
+  .rank-down { animation: rankdown 1s ease-out .15s both; }
+  @keyframes rankdown { 0% { transform: translateY(-10px); opacity: 0; filter: grayscale(1); } 100% { transform: none; opacity: 1; filter: none; } }
+  .promo.big { font-size: 15px; letter-spacing: .2em; color: var(--cc); text-shadow: 0 0 12px color-mix(in srgb, var(--cc) 70%, transparent); }
+  @media (prefers-reduced-motion: reduce) {
+    .burst { display: none; }
+    .rank-in, .rank-down, .pop { animation: none; }
+  }
+
   /* --- statut (petit bandeau en bas, si l'API n'est pas joignable) --------------------------- */
   #status { bottom: 14px; left: 50%; transform: translate(-50%, 6px); padding: 7px 12px; font-size: 12px; color: var(--muted);
             border-radius: 999px; }
@@ -528,6 +561,58 @@ function progress(rank) {
   return `<div class="bar" style="--rc:${FAMILY_COLOR(rank.family)}"><i style="width:${rank.progress * 100}%"></i><div class="ticks">${ticks}</div></div>`;
 }
 
+/* Vitesse du but qui vient d'être marqué (quelques secondes), en or si c'est ton record */
+function goalChip(g, compact) {
+  if (!g || g.kmh == null) return "";
+  const who = g.mine ? (g.record ? "record !" : "ton but") : "";
+  if (compact) return `<span class="sep"></span><span class="cx-pill pop ${g.record ? "rec" : ""}">⚡${fmt(g.kmh)} km/h${g.record ? " · record" : ""}</span>`;
+  return `<span class="chip pop ${g.record ? "rec" : ""}">⚡ <b>${fmt(g.kmh)}</b> km/h${who ? ` · ${who}` : g.scorer ? ` · ${esc(g.scorer)}` : ""}</span>`;
+}
+/* Tes stats de la partie */
+const MY_STATS = [["goals", "but", "buts"], ["assists", "passe", "passes"], ["saves", "arrêt", "arrêts"],
+                  ["shots", "tir", "tirs"], ["demos", "démo", "démos"]];
+function myStats(p, compact) {
+  const me = p.me, fast = p.fastest_goal;
+  if (!me) return "";
+  const n = (k) => Number(me[k]) || 0;
+  const speed = fast != null ? (compact
+    ? `<span class="cx-sub">⚡<b>${fmt(fast)}</b> km/h${p.goal_record ? " · record" : ""}</span>`
+    : `<span class="chip ${p.goal_record ? "rec" : ""}">⚡ But à <b>${fmt(fast)}</b> km/h${p.goal_record ? " · record !" : ""}</span>`) : "";
+  if (compact) {
+    const parts = MY_STATS.slice(0, 3).filter(([k]) => n(k)).map(([k, one, many]) => `<b>${n(k)}</b> ${n(k) > 1 ? many : one}`);
+    return parts.length || speed ? `<span class="sep"></span>${parts.length ? `<span class="cx-sub">${parts.join(" · ")}</span>` : ""}${speed}` : "";
+  }
+  const chips = MY_STATS.filter(([k]) => k !== "demos" || n(k))
+    .map(([k, one, many]) => `<span class="chip"><b>${n(k)}</b> ${n(k) > 1 ? many : one}</span>`);
+  if (me.score != null) chips.push(`<span class="chip">Score <b>${fmt(me.score)}</b></span>`);
+  return `<div class="mystats">${chips.join("")}${speed}</div>`;
+}
+/* Pause conseillée (Paramètres → Avancé) */
+function tiltText(t) {
+  if (!t) return "";
+  const why = t.reason === "streak" ? `<b>${t.losses} défaites d'affilée</b>` : `<b>${sign(t.mmr_delta)} MMR</b> sur la session`;
+  return `☕ ${why} · une petite pause ?`;
+}
+
+/* Changement de rang ou de division : animé une seule fois par fin de partie */
+const DIV_ORDER = ["I", "II", "III", "IV"];
+let celebrated = "";
+function rankChange(p) {
+  const ra = p.rank_after, rb = p.rank_before;
+  if (!ra || !rb) return null;
+  let kind = null;
+  if (ra.tier !== rb.tier) kind = ra.tier > rb.tier ? "up" : "down";
+  else if (ra.division !== rb.division && DIV_ORDER.indexOf(ra.division) > DIV_ORDER.indexOf(rb.division)) kind = "div";
+  if (!kind) return null;
+  const key = JSON.stringify([p.result, p.score_my, p.score_opp, rb.tier, rb.division, ra.tier, ra.division]);
+  const fresh = key !== celebrated;
+  celebrated = key;
+  const cc = kind === "down" ? "var(--loss)" : FAMILY_COLOR(ra.family);
+  return { kind, fresh, cc, burst: fresh ? `<i class="burst ${kind}"></i>` : "",
+           badgeClass: fresh ? (kind === "down" ? "rank-down" : "rank-in") : "" };
+}
+function withClass(html, cls) { return cls ? html.replace('class="badge"', `class="badge ${cls}"`) : html; }
+
 /* Animation du MMR qui défile vers sa nouvelle valeur */
 const counters = new Map();
 function animateNumber(el, to) {
@@ -560,7 +645,7 @@ function renderIngame(s) {
         <div class="mmr num"><span id="ig-mmr">${fmt(s.mmr)}</span><small>MMR</small></div></div>
     </div>
     ${r ? `<div class="prog">${progress(r)}<div class="proglbl">${next}</div></div>` : ""}
-    <div class="stats">${sessionChip(s.session)}${streakChip(s.streak)}${deltaChip(s.session && s.session.mmr_delta)}</div>`;
+    <div class="stats">${goalChip(s.ingame && s.ingame.goal, false)}${sessionChip(s.session)}${streakChip(s.streak)}${deltaChip(s.session && s.session.mmr_delta)}</div>`;
   animateNumber($("ig-mmr"), s.mmr);
 }
 
@@ -568,9 +653,12 @@ function renderPostgame(s) {
   if (baseOf(s, "postgame") !== "card") return renderPostgameCompact(s);
   const p = s.postgame; if (!p) return;
   const V = { W: ["VICTOIRE", "w"], L: ["DÉFAITE", "l"], A: ["ABANDON", "a"] }[p.result] || ["FIN DE PARTIE", ""];
-  const ra = p.rank_after, rb = p.rank_before;
-  const changed = ra && rb && ra.tier !== rb.tier;
-  const promo = changed ? (ra.tier > rb.tier ? `<div class="promo w pop">Promotion !</div>` : `<div class="promo l pop">Rétrogradation</div>`) : "";
+  const ra = p.rank_after, rb = p.rank_before, rc = rankChange(p);
+  const changed = rc && rc.kind !== "div";
+  const promo = !rc ? "" : rc.kind === "up" ? `<div class="promo big pop">Promotion !</div>`
+    : rc.kind === "down" ? `<div class="promo l pop">Rétrogradation</div>`
+    : `<div class="promo pop" style="color:var(--cc)">Division ${esc(ra.division)} !</div>`;
+  $("postgame").style.setProperty("--cc", rc ? rc.cc : "");
   const mmrBlock = p.mmr_before != null && p.mmr_after != null ? `
     <div class="mmrline">
       <span class="from">${fmt(p.mmr_before)}</span><span class="arrow">➜</span>
@@ -580,15 +668,17 @@ function renderPostgame(s) {
     <div class="note">${p.exact ? "MMR confirmé" : "Estimation · confirmée à ta prochaine recherche de partie"}</div>` :
     `<div class="note" style="margin-top:14px">${p.result == null ? "Résultat non confirmé · aucune défaite ajoutée" : p.playlist.ranked ? "MMR inconnu pour ce mode (lance une recherche pour l'obtenir)" : esc(p.playlist.name)}</div>`;
   $("postgame").style.setProperty("--rc", V[1] === "w" ? "var(--win)" : V[1] === "l" ? "var(--loss)" : V[1] === "a" ? "var(--abandon)" : "var(--accent)");
-  $("postgame").innerHTML = `
+  $("postgame").innerHTML = `${rc ? rc.burst : ""}
     <div class="verdict ${V[1]}">${V[0]}</div>
     ${p.score_my != null ? `<div class="score"><b>${p.score_my}</b> – ${p.score_opp}${p.overtime ? " · prolongation" : ""} · ${esc(p.playlist.name)}</div>` : ""}
+    ${myStats(p, false)}
     ${mmrBlock}
-    ${ra ? `<div class="ranks">${changed ? badge(rb, 34) + `<span class="arrow">➜</span>` : ""}${badge(ra, 40)}
+    ${ra ? `<div class="ranks">${changed ? badge(rb, 34) + `<span class="arrow">➜</span>` : ""}${withClass(badge(ra, 40), rc && rc.badgeClass)}
       <div style="text-align:left"><div class="rn">${esc(ra.name)}${ra.division ? ` · Div ${ra.division}` : ""}</div>
       <div style="font-size:12px;color:var(--muted)">${ra.next_rank ? `${esc(ra.next_rank)} dans <b class="num" style="color:var(--text)">${ra.next_rank_in}</b>` : "Rang maximum"}</div></div></div>${promo}
       <div class="prog">${progress(ra)}</div>` : ""}
     <div class="stats">${sessionChip(s.session)}${streakChip(s.streak)}${deltaChip(s.session && s.session.mmr_delta)}</div>
+    ${s.tilt && p.result !== "W" ? `<div class="tilt">${tiltText(s.tilt)}</div>` : ""}
     <div class="timer" id="pg-timer"></div>`;
   startTimer(p);
 }
@@ -678,6 +768,7 @@ function renderSession(s) {
         <span></span>
         <span class="num ${m.delta > 0 ? "up" : m.delta < 0 ? "down" : ""}">${m.delta == null ? "" : (m.exact ? "" : "≈") + sign(m.delta)}</span></div>`).join("")
       : `<div class="m" style="grid-template-columns:1fr;color:var(--faint)">Aucune partie cette session</div>`}</div>
+    ${s.tilt ? `<div class="tilt">${tiltText(s.tilt)}</div>` : ""}
     <div class="hint">Maintiens <kbd>${esc(s.hotkeys.players)}</kbd> en partie pour voir les joueurs · <kbd>${esc(s.hotkeys.toggle)}</kbd> masque tout</div>`;
   animateNumber($("se-mmr"), s.mmr);
 }
@@ -734,7 +825,10 @@ function renderStudio(s, panel) {
   const progressValue = r && Number.isFinite(r.progress) ? Math.max(0, Math.min(1, r.progress)) : 0;
   const divisionTarget = r && r.next_division_in != null ? `Div suivante +${fmt(r.next_division_in)}` : "";
   const next = r && r.next_rank && r.next_rank_in != null ? `${esc(shortRank(r.next_rank))} +${fmt(r.next_rank_in)}` : "";
-  const delta = se.mmr_delta == null ? "" : `<span class="${se.mmr_delta > 0 ? "up" : se.mmr_delta < 0 ? "down" : ""}">${sign(se.mmr_delta)} MMR session</span>`;
+  const g = panel === "ingame" && s.ingame && s.ingame.goal;
+  const delta = (se.mmr_delta == null ? "" : `<span class="${se.mmr_delta > 0 ? "up" : se.mmr_delta < 0 ? "down" : ""}">${sign(se.mmr_delta)} MMR session</span>`) +
+    (g && g.kmh != null ? `<span class="pop" style="${g.record ? "color:#ffd166" : ""}">⚡ ${fmt(g.kmh)} km/h${g.record ? " · record" : ""}</span>` : "") +
+    (panel === "session" && s.tilt ? `<span>${tiltText(s.tilt)}</span>` : "");
   $(panel).style.setProperty("--rc", r ? FAMILY_COLOR(r.family) : "var(--accent)");
   const stats = stat("Victoires", se.wins || 0, "w") + stat("Défaites", se.losses || 0, "l") +
     (tower ? "" : stat("MMR", `<span class="sx-rank">${badge(r, 28)}${rating}</span>`, "", "sx-rating")) +
@@ -770,6 +864,7 @@ function renderIngameCompact(s) {
       <span class="cx-sub"><b class="w">${se.wins || 0}V</b> <b class="l">${se.losses || 0}D</b></span>
       ${streakMini(s.streak)}
       ${d != null ? `<span class="cx-sub"><b class="${d > 0 ? "w" : d < 0 ? "l" : ""}">${sign(d)}</b></span>` : ""}
+      ${goalChip(s.ingame && s.ingame.goal, true)}
     </div>${thinBar(r)}`;
   animateNumber($("ig-mmr"), s.mmr);
 }
@@ -777,17 +872,21 @@ function renderIngameCompact(s) {
 function renderPostgameCompact(s) {
   const p = s.postgame; if (!p) return;
   const V = { W: ["VICTOIRE", "w"], L: ["DÉFAITE", "l"], A: ["ABANDON", "a"] }[p.result] || ["FIN", ""];
-  const ra = p.rank_after, rb = p.rank_before, changed = ra && rb && ra.tier !== rb.tier;
+  const ra = p.rank_after, rc = rankChange(p);
   $("postgame").style.setProperty("--rc", V[1] === "w" ? "var(--win)" : V[1] === "l" ? "var(--loss)" : V[1] === "a" ? "var(--abandon)" : "var(--accent)");
-  $("postgame").innerHTML = `<div class="cx">
+  $("postgame").style.setProperty("--cc", rc ? rc.cc : "");
+  const pill = !rc ? "" : `<span class="cx-pill cx-keep ${rc.kind === "down" ? "down" : "up"} pop">${
+    rc.kind === "up" ? "Promotion !" : rc.kind === "down" ? "Rétrogradation" : `Div ${esc(ra.division)} !`}</span>`;
+  $("postgame").innerHTML = `${rc ? rc.burst : ""}<div class="cx">
       <span class="cx-verdict cx-keep ${V[1]}">${V[0]}</span>
       ${p.score_my != null ? `<span class="cx-sub num"><b>${p.score_my}</b> – ${p.score_opp}${p.overtime ? " · prol." : ""}</span>` : ""}
+      ${myStats(p, true)}
       ${p.mmr_before != null ? `<span class="sep"></span><span class="cx-sub num">${fmt(p.mmr_before)} → <b>${fmt(p.mmr_after)}</b></span>
         <span class="cx-pill cx-keep ${p.delta > 0 ? "up" : p.delta < 0 ? "down" : ""}" title="${p.exact ? "MMR confirmé" : "Estimation"}">${p.exact ? "" : "≈"}${sign(p.delta)}</span>` : ""}
-      ${ra ? `<span class="sep"></span>${badge(ra, 24)}<span class="cx-sub"><b>${esc(shortRank(ra.name))}${ra.division ? " · " + ra.division : ""}</b></span>` : ""}
-      ${changed ? `<span class="cx-pill ${ra.tier > rb.tier ? "up" : "down"} pop">${ra.tier > rb.tier ? "Promotion !" : "Rétrogradation"}</span>` : ""}
+      ${ra ? `<span class="sep"></span>${withClass(badge(ra, 24), rc && rc.badgeClass)}<span class="cx-sub"><b>${esc(shortRank(ra.name))}${ra.division ? " · " + ra.division : ""}</b></span>` : ""}
+      ${pill}
       ${streakMini(s.streak)}
-    </div><div class="timer" id="pg-timer"></div>`;
+    </div>${s.tilt && p.result !== "W" ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}<div class="timer" id="pg-timer"></div>`;
   startTimer(p);
 }
 
@@ -822,7 +921,8 @@ function renderSessionCompact(s) {
     <div class="cx-spark">${hist.length > 1 ? sparkline(hist, false) : `<span class="empty">Courbe après quelques parties</span>`}</div>
     <div class="cx"><span class="cx-sub">Session <b class="w">${se.wins || 0}V</b> <b class="l">${se.losses || 0}D</b></span>
       ${d != null ? `<span class="sep"></span><span class="cx-sub"><b class="${d > 0 ? "w" : d < 0 ? "l" : ""}">${sign(d)}</b> MMR</span>` : ""}
-      ${s.streak && s.streak.count ? `<span class="sep"></span>${streakMini(s.streak)}` : ""}</div>`;
+      ${s.streak && s.streak.count ? `<span class="sep"></span>${streakMini(s.streak)}` : ""}</div>
+    ${s.tilt ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}`;
   animateNumber($("se-mmr"), s.mmr);
 }
 
@@ -882,10 +982,11 @@ window.rlUpdate = function (s) {
   if (s.rank_icons && JSON.stringify(s.rank_icons) !== JSON.stringify(RANK_ICONS)) { RANK_ICONS = s.rank_icons; lastKey = {}; }
   // On ne reconstruit un panneau que si ses données ont changé (évite de casser les animations)
   const parts = {
-    ingame: [styleOf(s, "ingame"), s.mmr, s.rank, s.session, s.streak, s.playlist, s.ingame && s.ingame.playlist],
-    postgame: [styleOf(s, "postgame"), s.postgame && { ...s.postgame, seconds_left: 0 }, s.session, s.streak],
+    ingame: [styleOf(s, "ingame"), s.mmr, s.rank, s.session, s.streak, s.playlist, s.ingame && s.ingame.playlist,
+             s.ingame && s.ingame.goal],
+    postgame: [styleOf(s, "postgame"), s.postgame && { ...s.postgame, seconds_left: 0 }, s.session, s.streak, s.tilt],
     players: [styleOf(s, "players"), s.players, s.remote],
-    session: [styleOf(s, "session"), s.mmr, s.rank, s.session, s.session_view, s.streak, s.playlist, s.account],
+    session: [styleOf(s, "session"), s.mmr, s.rank, s.session, s.session_view, s.streak, s.playlist, s.account, s.tilt],
   };
   const render = { ingame: renderIngame, postgame: renderPostgame, players: renderPlayers, session: renderSession };
   for (const k of Object.keys(render)) {
@@ -918,6 +1019,7 @@ var DEMO = (() => {
     session: { wins: 5, losses: 3, mmr_delta: 27, count: 8 },
     remote: { enabled: true, error: null }, hotkeys: { players: "Tab", toggle: "F8" },
     ingame: { score: [2, 1], my_team: 0, playlist: { id: 11, name: "2v2 classé", ranked: true } },
+    me: { score: 512, goals: 2, assists: 1, saves: 3, shots: 4, demos: 1 },
     session_view: {
       history: [1076, 1085, 1094, 1103, 1093, 1103, 1093, 1103, 1094, 1102, 1112, 1121, 1130, 1121, 1103],
       matches: [
@@ -944,17 +1046,32 @@ var DEMO = (() => {
   };
   return {
     "En jeu": { ...base, phase: "match", visible: { ingame: true } },
+    "But": { ...base, phase: "match", visible: { ingame: true },
+      ingame: { ...base.ingame, score: [3, 1], goal: { kmh: 118.4, mine: true, record: true, team: 0, scorer: "VtIrad" } } },
     "Joueurs (Tab)": { ...base, phase: "match", visible: { ingame: true, players: true } },
     "Fin de partie": { ...base, phase: "postgame", streak: { type: "W", count: 4 },
       postgame: { result: "W", score_my: 3, score_opp: 2, overtime: true, playlist: base.playlist, mmr_before: 1103, mmr_after: 1112,
-                  exact: false, delta: 9, rank_before: C1, rank_after: C1b, seconds_left: 25 }, visible: { postgame: true } },
+                  exact: false, delta: 9, rank_before: C1, rank_after: C1b, seconds_left: 25, me: base.me, fastest_goal: 104.2 },
+      visible: { postgame: true } },
+    "Division": { ...base, phase: "postgame",
+      postgame: { result: "W", score_my: 2, score_opp: 0, overtime: false, playlist: base.playlist, mmr_before: 1117, mmr_after: 1126,
+                  exact: true, delta: 9, rank_before: C1b, rank_after: rank("Champion I", "champion", 16, "III", 0.45, 21, 69, "Champion II"),
+                  seconds_left: 25, me: { ...base.me, goals: 1, saves: 1 }, fastest_goal: 87.3 }, visible: { postgame: true } },
     "Promotion": { ...base, phase: "postgame", mmr: 1197,
       postgame: { result: "W", score_my: 4, score_opp: 0, overtime: false, playlist: base.playlist, mmr_before: 1188, mmr_after: 1197,
                   exact: true, delta: 9, rank_before: rank("Champion I", "champion", 16, "IV", 0.94, 7, 7, "Champion II"),
-                  rank_after: rank("Champion II", "champion", 17, "I", 0.02, 18, 118, "Champion III"), seconds_left: 25 }, visible: { postgame: true } },
-    "Défaite": { ...base, phase: "postgame", streak: { type: "L", count: 3 },
+                  rank_after: rank("Champion II", "champion", 17, "I", 0.02, 18, 118, "Champion III"), seconds_left: 25,
+                  me: { ...base.me, goals: 3, shots: 5 }, fastest_goal: 121.6, goal_record: true }, visible: { postgame: true } },
+    "Rétrogradation": { ...base, phase: "postgame", mmr: 1074, streak: { type: "L", count: 4 }, session: { ...base.session, mmr_delta: -38 },
+      tilt: { reason: "streak", losses: 4, mmr_delta: -38 },
+      postgame: { result: "L", score_my: 0, score_opp: 2, overtime: false, playlist: base.playlist, mmr_before: 1084, mmr_after: 1074,
+                  exact: true, delta: -10, rank_before: rank("Champion I", "champion", 16, "I", 0.02, 34, 132, "Champion II"),
+                  rank_after: rank("Diamant III", "diamond", 15, "IV", 0.93, 6, 6, "Champion I"), seconds_left: 25,
+                  me: { score: 186, goals: 0, assists: 0, saves: 2, shots: 1, demos: 0 } }, visible: { postgame: true } },
+    "Défaite": { ...base, phase: "postgame", streak: { type: "L", count: 3 }, tilt: { reason: "streak", losses: 3, mmr_delta: 17 },
       postgame: { result: "L", score_my: 1, score_opp: 2, overtime: false, playlist: base.playlist, mmr_before: 1103, mmr_after: 1093,
-                  exact: true, delta: -10, rank_before: C1, rank_after: rank("Champion I", "champion", 16, "I", 0.15, 2, 102, "Champion II"), seconds_left: 25 },
+                  exact: true, delta: -10, rank_before: C1, rank_after: rank("Champion I", "champion", 16, "I", 0.15, 2, 102, "Champion II"), seconds_left: 25,
+                  me: { score: 298, goals: 1, assists: 0, saves: 1, shots: 3, demos: 0 }, fastest_goal: 96.1 },
       visible: { postgame: true } },
     "Freeplay": { ...base, phase: "freeplay", visible: { session: true } },
     "Tout": { ...base, phase: "match", visible: { ingame: true, players: true, session: true } },
@@ -978,7 +1095,7 @@ if (new URLSearchParams(location.search).has("demo")) {
   const show = (k) => {
     current = k;
     [...bar.children].forEach((b) => b.classList.toggle("on", b.textContent === k || b.textContent === `Style : ${demoStyle}`));
-    lastKey = {};
+    lastKey = {}; celebrated = "";
     const layout = Object.fromEntries(Object.keys(DEFAULT_LAYOUT).map((id) => [id, { ...DEFAULT_LAYOUT[id], style: demoStyle }]));
     window.rlUpdate({ ...DEMO[k], layout });
   };

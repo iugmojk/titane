@@ -97,6 +97,8 @@ DEFAULTS: dict = {
         "session": {"enabled": True, "anchor": "middle-left", "x": 24, "y": 0, "scale": 1.0, "opacity": 1.0},
     },
     "postgame_seconds": 25,
+    # Pause conseillée après N défaites d'affilée ou une chute de MMR sur la session (0 = critère ignoré)
+    "tilt": {"enabled": True, "losses": 3, "mmr_drop": 40},
     # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
     "bindings": {
         "players": {"key": 0x09, "key_label": "Tab", "pad": {"button": 14}, "mode": "hold"},

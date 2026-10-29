@@ -420,6 +420,19 @@ class TestSettingsWindow(unittest.TestCase):
                            account=lambda: None, **kw)
         return cfg, w
 
+    def test_tilt_alert_settings(self):
+        saved = []
+        cfg, w = self._window(saved)
+        self.assertEqual(w.collect()["tilt"], {"enabled": True, "losses": 3, "mmr_drop": 40})
+        w.g_tilt_losses.setValue(5)
+        w.g_tilt_drop.setValue(0)
+        w.g_tilt.setChecked(False)
+        self.assertFalse(w.g_tilt_losses.isEnabled())
+        self.assertTrue(w.btn_save.isEnabled())
+        w._save()  # sinon la fermeture demande d'enregistrer
+        self.assertEqual(saved[-1]["tilt"], {"enabled": False, "losses": 5, "mmr_drop": 0})
+        w.close()
+
     def test_close_with_unsaved_changes_can_cancel_save_or_discard(self):
         saved = []
         cfg, w = self._window(saved)

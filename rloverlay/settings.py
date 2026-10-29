@@ -1330,8 +1330,40 @@ class SettingsWindow(QWidget):
                           "hint")
         self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
         self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
+        tilt = self.cfg.get("tilt") or {}
+        self.g_tilt = QCheckBox("Conseiller une pause quand la session tourne mal")
+        self.g_tilt.setChecked(bool(tilt.get("enabled", True)))
+        self.g_tilt_losses = QSpinBox()
+        self.g_tilt_losses.setRange(0, 10)
+        self.g_tilt_losses.setSpecialValueText("jamais")
+        self.g_tilt_losses.setSuffix(" défaites")
+        self.g_tilt_losses.setValue(int(tilt.get("losses", 3)))
+        self.g_tilt_drop = QSpinBox()
+        self.g_tilt_drop.setRange(0, 300)
+        self.g_tilt_drop.setSingleStep(5)
+        self.g_tilt_drop.setSpecialValueText("jamais")
+        self.g_tilt_drop.setPrefix("−")
+        self.g_tilt_drop.setSuffix(" MMR")
+        self.g_tilt_drop.setValue(int(tilt.get("mmr_drop", 40)))
+        for spin in (self.g_tilt_losses, self.g_tilt_drop):
+            spin.setMinimumWidth(130)
+        tilt_fields = QWidget()
+        tilt_fields.setObjectName("plain")
+        tilt_grid = QGridLayout(tilt_fields)
+        tilt_grid.setContentsMargins(0, 0, 0, 0)
+        tilt_grid.setHorizontalSpacing(14)
+        tilt_grid.addWidget(label("Défaites d'affilée", "hint"), 0, 0)
+        tilt_grid.addWidget(self.g_tilt_losses, 0, 1, Qt.AlignLeft)
+        tilt_grid.addWidget(label("Ou MMR perdu sur la session", "hint"), 1, 0)
+        tilt_grid.addWidget(self.g_tilt_drop, 1, 1, Qt.AlignLeft)
+        tilt_grid.setColumnStretch(2, 1)
+        self.g_tilt.toggled.connect(tilt_fields.setEnabled)
+        tilt_fields.setEnabled(self.g_tilt.isChecked())
+        tilt_note = label("Un message discret sur l'écran de fin et l'overlay de session. Il s'efface dès que la "
+                          "session repart (victoire, MMR qui remonte) ou avec « Nouvelle session ».", "hint")
         return scroll_page(card(label("Session", "h2"), self.g_casual,
                                 label("Décoche pour ne compter que les matchs classés.", "hint")),
+                           card(label("Pause conseillée", "h2"), self.g_tilt, tilt_fields, tilt_note),
                            card(label("Affichage", "h2"), self.g_focus, display),
                            card(label("Connexion au jeu", "h2"), game, note),
                            card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note), card(data_row))
@@ -1472,6 +1504,8 @@ class SettingsWindow(QWidget):
         cfg.setdefault("tracker_mmr", {}).update(enabled=self.tr_enabled.isChecked(),
                                                  api_key=self.tr_key.text().strip())
         cfg.setdefault("luma", {})["goal_flash"] = self.g_luma.isChecked()
+        cfg.setdefault("tilt", {}).update(enabled=self.g_tilt.isChecked(), losses=self.g_tilt_losses.value(),
+                                          mmr_drop=self.g_tilt_drop.value())
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),
                    screen_index=self.g_screen.currentData() or 0, ui_scale=round(self.g_scale.value() / 100, 2),
                    launch_log_path=self.g_log.text().strip(), statsapi_port=self.g_port.value())

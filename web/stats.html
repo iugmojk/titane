@@ -154,6 +154,7 @@
     <section class="card"><header><h2>Habitudes</h2><span class="sub" id="pat-sub"></span></header><div class="tiles" id="patterns" style="margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))"></div></section>
     <section class="card"><header><h2>Par mode</h2><span class="sub" id="modes-sub"></span></header><div class="rows" id="mode-rows"></div></section>
   </div>
+  <section class="card"><header><h2>Tes stats par partie</h2><span class="sub" id="perf-sub"></span></header><div class="tiles" id="perf" style="margin-top:0"></div></section>
   <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub">tous modes, depuis le début</span></header><div class="people" id="people"></div></section>
   <section class="card"><header><h2 id="day-title">Journée</h2><span class="sub" id="day-sub"></span></header><div id="day"></div></section>
   <footer id="foot"></footer>
@@ -414,6 +415,32 @@ function renderPatterns() {
     <div class="tile"><strong>${duration(total)}</strong><span>temps en partie</span><small>du coup d'envoi à la fin du match</small></div>
     <div class="tile"><strong>${ot.length ? `${otW}V · ${ot.length - otW}D` : "—"}</strong><span>en prolongation</span><small>${plural(ot.length, "partie", "parties")} allée${ot.length > 1 ? "s" : ""} en prolongation</small></div>`;
 }
+/* Tes stats de match : moyennes sur la période, et l'écart entre victoires et défaites */
+function renderPerf() {
+  const F = filtered().filter((m) => m.g != null);
+  $("perf-sub").textContent = F.length ? `moyennes sur ${plural(F.length, "partie", "parties")}${ui.period ? ` · ${ui.period} derniers jours` : ""}` : "";
+  if (!F.length) { $("perf").innerHTML = `<div class="empty">Aucune partie avec tes stats sur cette période.</div>`; return; }
+  const one = (n) => n.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const avg = (ms, k) => ms.length ? ms.reduce((t, m) => t + (m[k] || 0), 0) / ms.length : null;
+  const W = F.filter((m) => m.res === "W"), L = F.filter(isLoss);
+  const split = (k, f = one) => W.length && L.length ? `${f(avg(W, k))} en victoire · ${f(avg(L, k))} en défaite` : "";
+  const goals = F.reduce((t, m) => t + (m.g || 0), 0), shots = F.reduce((t, m) => t + (m.sh || 0), 0);
+  const tile = (val, lbl, sub = "") => `<div class="tile"><strong>${val}</strong><span>${lbl}</span><small>${sub || "&nbsp;"}</small></div>`;
+  // Le record se cherche sur tout l'historique du mode, pas seulement la période
+  const all = S.matches.filter((m) => inMode(m) && m.fg != null);
+  const best = all.reduce((a, m) => (!a || m.fg > a.fg ? m : a), null);
+  const fast = F.filter((m) => m.fg != null);
+  $("perf").innerHTML =
+    tile(one(avg(F, "g")), "buts par partie", split("g")) +
+    tile(one(avg(F, "as")), "passes décisives", split("as")) +
+    tile(one(avg(F, "sv")), "arrêts par partie", split("sv")) +
+    tile(one(avg(F, "sh")), "tirs par partie", split("sh")) +
+    tile(shots ? `${Math.round(goals / shots * 100)} %` : "—", "tirs transformés", `${plural(goals, "but", "buts")} sur ${plural(shots, "tir", "tirs")}`) +
+    tile(one(avg(F, "dm")), "démolitions par partie", split("dm")) +
+    tile(fmt(avg(F, "sc")), "score moyen", split("sc", fmt)) +
+    tile(best ? `${fmt(best.fg)} km/h` : "—", "but le plus rapide",
+      best ? `${dayLabel(best.d, { day: "numeric", month: "long" })}${fast.length ? ` · ${fmt(avg(fast, "fg"))} km/h en moyenne sur la période` : ""}` : "aucun but mesuré pour l'instant");
+}
 function renderModeRows() {
   const t0 = periodStart(), F = S.matches.filter((m) => m.at >= t0 && m.pl != null);
   $("modes-sub").textContent = `${plural(F.length, "partie", "parties")} · clique un mode pour filtrer`;
@@ -450,7 +477,8 @@ function renderDay() {
     const md = modeById(m.pl), dl = m.before != null && m.after != null ? m.after - m.before : null;
     const score = m.my != null ? `<span class="num">${m.my} – ${m.opp}</span>${m.ot ? ' <span class="faint">prol.</span>' : ""}` : "—";
     const res = m.res === "A" ? "Ab." : m.res === "W" ? "V" : m.res === "L" ? "D" : "—";
-    return `<div class="match"><span class="num muted">${hhmm(m.at)}</span><span>${esc(md ? md.name : "Mode inconnu")}</span>
+    const mine = m.g != null ? `${plural(m.g, "but", "buts")} · ${plural(m.as || 0, "passe", "passes")} · ${plural(m.sv || 0, "arrêt", "arrêts")} · ${plural(m.sh || 0, "tir", "tirs")}${m.fg != null ? ` · but à ${fmt(m.fg)} km/h` : ""}` : "";
+    return `<div class="match" title="${esc(mine)}"><span class="num muted">${hhmm(m.at)}</span><span>${esc(md ? md.name : "Mode inconnu")}</span>
       <span class="res ${m.res || ""}">${res}</span><span>${score}</span>
       <span class="mmr muted num">${m.before != null ? `${fmt(m.before)} → ${m.exact ? "" : "≈"}${fmt(m.after)}` : ""}</span>
       <span class="dl ${dl > 0 ? "up" : dl < 0 ? "down" : ""}">${dl == null ? "" : (m.exact ? "" : "≈") + sign(dl)}</span></div>`;
@@ -460,7 +488,7 @@ function renderDay() {
 function render() {
   if (!S) return;
   renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
-  renderPatterns(); renderModeRows(); renderPeople(); renderDay();
+  renderPatterns(); renderModeRows(); renderPerf(); renderPeople(); renderDay();
 }
 
 window.rlStats = (data) => {
@@ -509,7 +537,10 @@ function demoData() {
       const my = win ? 2 + Math.floor(rnd() * 4) : Math.floor(rnd() * 3), opp = win ? Math.floor(rnd() * my) : my + 1 + Math.floor(rnd() * 2);
       mmr[pl] = after;
       const at = Math.round(t), exact = rnd() > .08;
-      matches.push({ at, d: keyOf(new Date(at * 1000)), start: Math.round(start), pl, ranked, res: rnd() < .02 ? "A" : win ? "W" : "L", my, opp, ot, before, after, exact });
+      const g = Math.min(my, Math.floor(rnd() * (my + 1))), sh = g + Math.floor(rnd() * 4);
+      const fg = g ? Math.round(60 + rnd() * 60) : null;
+      matches.push({ at, d: keyOf(new Date(at * 1000)), start: Math.round(start), pl, ranked, res: rnd() < .02 ? "A" : win ? "W" : "L", my, opp, ot, before, after, exact,
+        g, as: Math.floor(rnd() * 2), sv: Math.floor(rnd() * 4), sh, dm: Math.floor(rnd() * 2), sc: 100 * g + 50 * sh + Math.round(rnd() * 200), fg });
       (points[pl] = points[pl] || []).push([at + 40, after, exact ? 0 : 1]);
       t += 40 + rnd() * 140;
     }

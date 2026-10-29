@@ -44,12 +44,28 @@ La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres 
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | parties casual comptées ou non dans la session, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma) |
+| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma) |
 
 **Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
 action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
 quand c'est ton équipe, ventilateurs et GPU prennent sa couleur 2 secondes, puis la scène reprend.
 L'envoi part en arrière-plan ; Luma fermé ou sans scène ne gêne rien. Rien n'est envoyé au jeu.
+
+**Tes stats de match.** L'écran de fin affiche tes buts, passes, arrêts, tirs, démolitions et ton score, plus
+ton but le plus rapide. Le panneau de statistiques en tire des moyennes par partie (en victoire et en défaite),
+le taux de tirs transformés et ton record de vitesse.
+
+**Vitesse du but.** À chaque but, sa vitesse s'affiche 6 secondes dans l'overlay en partie, en or quand tu bats
+ton record (parties en ligne enregistrées, tous modes). La doc Psyonix annonce `GoalSpeed` en unités Unreal/s,
+ses exemples ressemblent à des km/h : une valeur au-delà de 250 est convertie (1 uu = 1 cm).
+
+**Pause conseillée.** Après 3 défaites d'affilée, ou 40 MMR perdus sur la session (réglables, 0 = ignoré),
+un message discret apparaît sur l'écran de fin (après une défaite) et sur l'overlay de session. Il s'efface
+dès que la session repart.
+
+**Promotion.** Un changement de rang ou de division en fin de partie est animé une fois : éclat à la couleur
+du nouveau rang et logo qui arrive en tournant (plus sobre pour une rétrogradation). Les animations sont
+coupées si Windows demande de réduire les animations.
 
 **Nouvelle session** agit immédiatement et repart à 0 victoire / 0 défaite, sans effacer les parties
 enregistrées, les joueurs croisés ni tes rangs. La série, les dernières parties et la courbe de session

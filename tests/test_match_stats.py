@@ -1,0 +1,136 @@
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from rloverlay.engine import GOAL_SHOW_SEC, Engine, goal_kmh
+from rloverlay.launchlog import LogEvent
+from rloverlay.ranks import RankTable
+from rloverlay.stats import build_stats
+from rloverlay.store import Store
+from tests.test_core import ME_ID, ROSTER, upd
+
+
+def roster(goals=0, saves=0, shots=0):
+    me = {**ROSTER[0], "Goals": goals, "Assists": 1, "Saves": saves, "Shots": shots, "Demos": 0}
+    return [me, *ROSTER[1:]]
+
+
+class TestGoalSpeed(unittest.TestCase):
+    def test_kmh_and_unreal_units(self):
+        self.assertEqual(goal_kmh(87.3), 87.3)
+        self.assertEqual(goal_kmh(3000), 108.0)  # uu/s (cm/s) -> km/h
+        for bad in (None, 0, -5, True, float("nan"), "90"):
+            self.assertIsNone(goal_kmh(bad))
+
+
+class MatchCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "t.db")
+        self.cfg = {"count_casual": True, "postgame_seconds": 25,
+                    "overlays": {"ingame": True, "postgame": True, "session": True, "players": True}}
+        self.e = Engine(self.store, RankTable(), self.cfg)
+        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "VtIrad"}), False)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def queue(self, mu):
+        self.e.on_log_event(LogEvent("mmr", {"mu": mu, "tier": 16, "playlist": 11, "at": time.time(),
+                                             "party_size": 1}), False)
+
+    def play(self, guid, winner=0, speeds=(), scorer=("VtIrad", 0)):
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": guid})
+        self.e.on_stats_event("UpdateState", upd(guid, roster()))
+        for sp in speeds:
+            self.e.on_stats_event("GoalScored", {"MatchGuid": guid, "GoalSpeed": sp,
+                                                 "Scorer": {"Name": scorer[0], "TeamNum": scorer[1]}})
+        self.e.on_stats_event("UpdateState", upd(guid, roster(len(speeds), 3, 4), (len(speeds) + 1, 1)))
+        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": winner})
+
+
+class TestMatchStats(MatchCase):
+    def test_goal_speed_shows_in_game_then_fades(self):
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": "g1"})
+        self.e.on_stats_event("UpdateState", upd("g1", roster()))
+        self.e.on_stats_event("GoalScored", {"MatchGuid": "g1", "GoalSpeed": 3000,
+                                             "Scorer": {"Name": "VtIrad", "TeamNum": 0}})
+        goal = self.e.view()["ingame"]["goal"]
+        self.assertEqual((goal["kmh"], goal["mine"], goal["record"]), (108.0, True, False))
+        self.e.match["last_goal"]["at"] -= GOAL_SHOW_SEC + 1
+        self.e.tick()
+        self.assertTrue(self.e.dirty)
+        self.assertIsNone(self.e.view()["ingame"]["goal"])
+
+    def test_same_name_in_the_other_team_is_not_me(self):
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": "g1"})
+        self.e.on_stats_event("UpdateState", upd("g1", roster()))
+        self.e.on_stats_event("GoalScored", {"MatchGuid": "g1", "GoalSpeed": 95,
+                                             "Scorer": {"Name": "VtIrad", "TeamNum": 1}})
+        self.assertFalse(self.e.view()["ingame"]["goal"]["mine"])
+
+    def test_postgame_stats_and_speed_record(self):
+        self.play("g1", speeds=(80.0, 104.5))
+        pg = self.e.view()["postgame"]
+        self.assertEqual(pg["me"], {"score": 300, "goals": 2, "assists": 1, "saves": 3, "shots": 4, "demos": 0})
+        self.assertEqual(pg["fastest_goal"], 104.5)
+        self.assertFalse(pg["goal_record"])  # premier but mesuré : rien à battre
+
+        self.play("g2", speeds=(90.0,))
+        self.assertFalse(self.e.view()["postgame"]["goal_record"])
+        self.play("g3", speeds=(112.0,))
+        self.assertTrue(self.e.view()["postgame"]["goal_record"])
+        self.assertEqual(self.store.fastest_goal(ME_ID), 112.0)
+
+        rows = build_stats(self.store, RankTable(), {"id": ME_ID, "name": "VtIrad"})["matches"]
+        self.assertEqual([(m["g"], m["sv"], m["sh"], m["fg"]) for m in rows],
+                         [(2, 3, 4, 104.5), (1, 3, 4, 90.0), (1, 3, 4, 112.0)])
+
+    def test_opponent_goals_are_kept_but_not_counted_as_mine(self):
+        self.play("g1", winner=1, speeds=(130.0,), scorer=("Opp1", 1))
+        self.assertIsNone(self.e.view()["postgame"]["fastest_goal"])
+        self.assertIsNone(self.store.fastest_goal(ME_ID))
+
+    def test_record_is_read_from_history_after_restart(self):
+        self.play("g1", speeds=(100.0,))
+        e2 = Engine(self.store, RankTable(), self.cfg)
+        e2.on_log_event(LogEvent("account", {"id": ME_ID, "name": "VtIrad"}), False)
+        e2.on_stats_event("MatchCreated", {"MatchGuid": "g2"})
+        e2.on_stats_event("UpdateState", upd("g2", roster()))
+        e2.on_stats_event("GoalScored", {"MatchGuid": "g2", "GoalSpeed": 101,
+                                         "Scorer": {"Name": "VtIrad", "TeamNum": 0}})
+        self.assertTrue(e2.view()["ingame"]["goal"]["record"])
+
+
+class TestTilt(MatchCase):
+    def test_loss_streak(self):
+        for i in range(2):
+            self.play(f"g{i}", winner=1)
+        self.assertIsNone(self.e.view()["tilt"])
+        self.play("g2", winner=1)
+        self.assertEqual(self.e.view()["tilt"], {"reason": "streak", "losses": 3, "mmr_delta": None})
+        self.cfg["tilt"] = {"enabled": False}
+        self.assertIsNone(self.e.view()["tilt"])
+
+    def test_win_ends_the_alert_and_threshold_is_configurable(self):
+        self.cfg["tilt"] = {"enabled": True, "losses": 2, "mmr_drop": 0}
+        self.play("g0", winner=1)
+        self.play("g1", winner=1)
+        self.assertEqual(self.e.view()["tilt"]["losses"], 2)
+        self.play("g2", winner=0)
+        self.assertIsNone(self.e.view()["tilt"])
+
+    def test_mmr_drop_over_the_session(self):
+        self.cfg["tilt"] = {"enabled": True, "losses": 0, "mmr_drop": 40}
+        self.queue(50.1456)  # 1103
+        self.play("g0", winner=1)
+        self.queue(47.5)     # 1050
+        tilt = self.e.view()["tilt"]
+        self.assertEqual(tilt["reason"], "drop")
+        self.assertLessEqual(tilt["mmr_delta"], -40)
+
+
+if __name__ == "__main__":
+    unittest.main()

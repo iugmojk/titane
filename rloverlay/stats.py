@@ -53,6 +53,9 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
             "ranked": bool(m["ranked"]), "res": m["result"], "my": m["score_my"], "opp": m["score_opp"],
             "ot": bool(m["overtime"]), "before": m["mmr_before"], "after": m["mmr_after"],
             "exact": bool(m["mmr_exact"]),
+            # Tes stats de la partie ; fg (but le plus rapide) seulement pour les parties récentes
+            "sc": m["score"], "g": m["goals"], "as": m["assists"], "sv": m["saves"], "sh": m["shots"],
+            "dm": m["demos"], "fg": m["fastest"],
         })
 
     for p in points:
