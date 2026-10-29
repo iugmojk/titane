@@ -12,7 +12,7 @@ def main() -> None:
     image = QImage(str(assets / "rloverlay.png"))
     if image.isNull():
         raise SystemExit("Logo PNG introuvable ou illisible")
-    sizes = (16, 20, 24, 32, 48, 64, 128, 256)
+    sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)  # 20/40 : affichage à 125 %, 96 : grandes icônes
     entries, payloads = [], []
     offset = 6 + 16 * len(sizes)
     for size in sizes:
