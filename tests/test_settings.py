@@ -340,7 +340,8 @@ class TestSettingsWindow(unittest.TestCase):
                            pad_poll=lambda: set(), pad_count=lambda: 0, account=lambda: None,
                            session=lambda: state, on_reset_session=reset)
         self.assertEqual(w.nav.currentRow(), 0)
-        self.assertEqual(w.page_title.text(), "Session")
+        self.assertEqual(w.page_title.text(), "Accueil")
+        self.assertFalse(w.foot_bar.isVisibleTo(w))  # rien à enregistrer sur l'accueil
         self.assertEqual(w.session_metrics["wins"].text(), "3")
         self.assertFalse(w.btn_save.isEnabled())
         w.g_casual.setChecked(not cfg["count_casual"])
@@ -351,10 +352,40 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(w.session_metrics["mmr_delta"].text(), "+0")
         self.assertFalse(saved)
         self.assertTrue(w.btn_save.isEnabled())
-        w.nav.setCurrentRow(1)
+        self.assertTrue(w.foot_bar.isVisibleTo(w))
+        w.show_page(1)
         self.assertEqual(w.page_title.text(), "Affichage")
         w._ask_unsaved = lambda: "discard"
         w.close()
+
+    def test_home_shows_rank_matches_and_syncs_toggles(self):
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QPushButton
+
+        hide = QAction("Masquer les overlays", checkable=True)
+        view = {"connected": True, "phase": "match", "account": {"name": "Nath"},
+                "playlist": {"id": 11, "name": "2v2 classé"}, "mmr": 1103.4,
+                "rank": {"tier": 16, "name": "Champion I", "family": "champion", "division": "II",
+                         "next_division_in": 24, "next_rank_in": 92, "next_rank": "Champion II"},
+                "ingame": {"score": [1, 2], "my_team": 1},
+                "session": {"matches": [{"result": "W", "score_my": 3, "score_opp": 1, "playlist": "2v2 classé",
+                                         "delta": 9, "exact": True, "at": 0}]}}
+        _cfg, w = self._window(dashboard=lambda: view, toggles=(hide,))
+        self.assertEqual(w.home_mmr.text(), "1 103")
+        self.assertIn("Champion I", w.home_rank.text())
+        self.assertIn("+92 pour Champion II", w.home_next.text())
+        self.assertEqual(w.home_phase.text(), "● En partie · 2 – 1")
+        self.assertEqual(w.home_matches.count(), 1)
+        btn = next(b for b in w.findChildren(QPushButton) if b.text() == "Masquer les overlays")
+        btn.click()
+        self.assertTrue(hide.isChecked())
+        hide.setChecked(False)  # F8 ou le menu de l'icône
+        self.assertFalse(btn.isChecked())
+        self.assertFalse(w.btn_save.isEnabled())  # les actions rapides ne touchent pas la config
+        view = None
+        w._refresh_home()
+        self.assertEqual(w.home_mmr.text(), "—")
+        self.assertIn("aucune partie", w.home_matches.itemAt(0).widget().text().lower())
 
     def _window(self, saved=None, **kw):
         from rloverlay.settings import SettingsWindow
@@ -385,7 +416,7 @@ class TestSettingsWindow(unittest.TestCase):
 
     def test_revert_rebuilds_form_from_saved_config(self):
         cfg, w = self._window()
-        w.nav.setCurrentRow(1)
+        w.show_page(1)
         w.ov_widgets["ingame"]["anchor"].setCurrentIndex(8)
         w.g_scale.setValue(150)
         w.revert()

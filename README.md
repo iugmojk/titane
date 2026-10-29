@@ -35,24 +35,27 @@ quand l'overlay tourne en arrière-plan. Relancer le script après un déplaceme
 
 ## Paramètres
 
+La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres pages sont rangées sous
+« Réglages ».
+
 | Page | Contenu |
 |---|---|
-| Session | victoires, défaites, progression MMR et série en cours en direct ; bouton **Réinitialiser les stats de session** ; choix d'inclure les parties casual |
+| Accueil | en direct : rang et MMR du mode suivi (logo, division, MMR avant la division et le rang suivants), état de la partie, victoires, défaites, progression MMR et série de la session, dernières parties ; **actions rapides** sans enregistrement : masquer les overlays, toujours afficher, **Nouvelle session** |
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma) |
+| Avancé | parties casual comptées ou non dans la session, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma) |
 
 **Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
 action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
 quand c'est ton équipe, ventilateurs et GPU prennent sa couleur 2 secondes, puis la scène reprend.
 L'envoi part en arrière-plan ; Luma fermé ou sans scène ne gêne rien. Rien n'est envoyé au jeu.
 
-La remise à zéro agit immédiatement et repart à 0 victoire / 0 défaite, sans effacer les parties
+**Nouvelle session** agit immédiatement et repart à 0 victoire / 0 défaite, sans effacer les parties
 enregistrées, les joueurs croisés ni tes rangs. La série, les dernières parties et la courbe de session
 repartent aussi de zéro. Une partie en cours continue normalement et son résultat compte dans la
-nouvelle session. Le même bouton est accessible par clic droit sur l'icône de l'app.
-Les autres changements sont signalés comme non enregistrés et s'appliquent avec « Enregistrer » (Ctrl+S) ;
+nouvelle session. La même action est accessible par clic droit sur l'icône de l'app
+(« Réinitialiser les stats de session »). Les changements de réglages sont signalés comme non enregistrés et s'appliquent avec « Enregistrer » (Ctrl+S) ;
 « Annuler les modifications » revient aux réglages enregistrés. Fermer la fenêtre avec des changements en
 attente propose de les enregistrer. L'état de la connexion au jeu s'affiche sous le menu.
 

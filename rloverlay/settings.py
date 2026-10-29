@@ -1,15 +1,18 @@
-"""Fenêtre de paramètres (séparée des overlays) : overlays, positions, touches clavier / manette,
-serveur MMR, options générales. Les changements s'appliquent à l'enregistrement."""
+"""Fenêtre principale de l'app (séparée des overlays) : accueil en direct (rang, session, dernières parties,
+actions rapides), puis les réglages : overlays, positions, touches clavier / manette, serveur MMR, options
+générales. Les réglages s'appliquent à l'enregistrement ; les actions de l'accueil, tout de suite."""
 
 from __future__ import annotations
 
 import copy
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPixmap,
+                           QShortcut)
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
@@ -24,6 +27,10 @@ from .gamepad import binding_label
 # Démo affichée par le bouton « Aperçu » de chaque overlay
 PREVIEW_FOR = {"ingame": "En jeu", "postgame": "Fin de partie", "players": "Joueurs (Tab)", "session": "Freeplay",
                "all": "Galerie"}
+# Couleurs des familles de rang, comme --r-* dans web/common.css
+RANK_COLORS = {"unranked": "#8a93a8", "bronze": "#c27c45", "silver": "#c9d3de", "gold": "#f2c14e",
+               "platinum": "#5fe0d0", "diamond": "#4f8dff", "champion": "#b06bff", "gc": "#ff4d5e", "ssl": "#ffffff"}
+RESULT_MARKS = {"W": ("V", "#4ADE80"), "L": ("D", "#F87171"), "A": ("A", "#8E8E9A")}
 
 QSS = """
 QWidget { background: #0A0A0F; color: #C9C9D1; font-family: "Segoe UI Variable Text", "Segoe UI"; font-size: 13px; }
@@ -47,6 +54,13 @@ QLabel#pill { color: #8E8E9A; background: rgba(255,255,255,0.05); border: 1px so
               border-radius: 10px; padding: 4px 10px; font-size: 12px; }
 QLabel#pill[tone="ok"] { color: #4ADE80; background: rgba(74,222,128,0.08); border-color: rgba(74,222,128,0.25); }
 QFrame#card { background: #121219; border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; }
+QFrame#hero { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1A1630, stop:1 #121219);
+              border: 1px solid rgba(139,124,255,0.25); border-radius: 14px; }
+QLabel#heroMmr { color: #F4F4F6; font-size: 40px; font-weight: 700; }
+QLabel#heroRank { color: #F4F4F6; font-size: 16px; font-weight: 600; }
+QLabel#matchRow { color: #C9C9D1; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+QPushButton#quick { text-align: left; padding: 9px 14px; }
+QPushButton#quick:checked { background: rgba(139,124,255,0.18); border-color: #8B7CFF; color: #E4DEFF; }
 QFrame#sep { background: rgba(255,255,255,0.07); border: none; max-height: 1px; min-height: 1px; }
 QTabWidget::pane { border: none; }
 QTabBar::tab { background: transparent; color: #8E8E9A; padding: 8px 14px; margin-right: 4px; border-radius: 8px;
@@ -366,7 +380,7 @@ class StylePicker(QWidget):
 
 
 # Icônes de la navigation (police d'icônes de Windows : Segoe Fluent Icons, ou MDL2 sous Windows 10)
-NAV_GLYPHS = ("", "", "", "", "")
+NAV_GLYPHS = ("", "", "", "", "")  # accueil, affichage, raccourcis, rangs, avancé
 
 
 def glyph_icon(glyph: str) -> QIcon:
@@ -503,13 +517,19 @@ class SettingsWindow(QWidget):
                  pad_poll: Callable[[], set], pad_count: Callable[[], int],
                  account: Callable[[], dict | None], icon=None,
                  session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None,
-                 on_open_stats: Callable[[], None] | None = None):
+                 on_open_stats: Callable[[], None] | None = None,
+                 dashboard: Callable[[], dict | None] | None = None, rank_icons: dict[str, Path] | None = None,
+                 toggles: tuple[QAction, ...] = ()):
         super().__init__()
         self.cfg = copy.deepcopy(cfg)
         self.on_save, self.on_preview = on_save, on_preview
         self.pad_poll, self.pad_count, self.account = pad_poll, pad_count, account
         self.session, self.on_reset_session = session, on_reset_session
         self.on_open_stats = on_open_stats
+        self.dashboard = dashboard          # () -> dernier état de l'overlay (Engine.view), ou None sans le jeu
+        self.rank_icons = rank_icons or {}  # tier -> logo de rang fourni par l'utilisateur
+        self.toggles = toggles              # actions cochables du menu de l'icône (masquer, toujours afficher)
+        self._home_key = None
         self.setWindowTitle(f"{APP_NAME} — Titane")
         if icon is not None:
             self.setWindowIcon(icon)
@@ -524,13 +544,26 @@ class SettingsWindow(QWidget):
         nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         nav.setIconSize(QSize(20, 20))
-        self.page_specs = (("Session", "Tes statistiques, à ton rythme"),
+        self.page_specs = (("Accueil", "Ton rang, ta session et les raccourcis de l'app"),
                            ("Affichage", "Un style pour tous les overlays, chacun à sa place"),
                            ("Raccourcis", "Clavier et manette"),
                            ("Rangs des joueurs", "Les rangs de tes adversaires"),
-                           ("Avancé", "Écran et connexion au jeu"))
-        for (name, _description), glyph in zip(self.page_specs, NAV_GLYPHS):
-            nav.addItem(QListWidgetItem(glyph_icon(glyph), name))
+                           ("Avancé", "Session, écran et connexion au jeu"))
+        for index, ((name, _description), glyph) in enumerate(zip(self.page_specs, NAV_GLYPHS)):
+            if index == 1:  # les réglages, sous l'accueil
+                header = QListWidgetItem("RÉGLAGES")
+                header.setFlags(Qt.NoItemFlags)
+                header.setForeground(QColor("#6B6B78"))
+                font = header.font()
+                font.setPixelSize(11)
+                font.setBold(True)
+                header.setFont(font)
+                header.setSizeHint(QSize(0, 40))
+                header.setTextAlignment(Qt.AlignLeft | Qt.AlignBottom)
+                nav.addItem(header)
+            item = QListWidgetItem(glyph_icon(glyph), name)
+            item.setData(Qt.UserRole, index)
+            nav.addItem(item)
         self.pages = QStackedWidget()
         self._build_pages()
 
@@ -583,14 +616,21 @@ class SettingsWindow(QWidget):
         btn_save.clicked.connect(self._save)
         btn_save.setEnabled(False)
         QShortcut(QKeySequence.Save, self, activated=lambda: self.btn_save.isEnabled() and self._save())
+        self.foot_bar = QWidget()
+        self.foot_bar.setObjectName("plain")
+        foot_col = QVBoxLayout(self.foot_bar)
+        foot_col.setContentsMargins(0, 6, 0, 0)
+        foot_col.setSpacing(8)
+        sep = QFrame()
+        sep.setObjectName("sep")
+        foot_col.addWidget(sep)
         foot = QHBoxLayout()
         foot.addWidget(self.status, 1)
         foot.addWidget(btn_revert)
         foot.addWidget(btn_cancel)
         foot.addWidget(btn_save)
+        foot_col.addLayout(foot)
 
-        sep = QFrame()
-        sep.setObjectName("sep")
         main = QVBoxLayout()
         main.setContentsMargins(24, 20, 20, 16)
         main.setSpacing(4)
@@ -600,10 +640,7 @@ class SettingsWindow(QWidget):
         main.addWidget(self.page_description)
         main.addSpacing(10)
         main.addWidget(self.pages, 1)
-        main.addSpacing(6)
-        main.addWidget(sep)
-        main.addSpacing(8)
-        main.addLayout(foot)
+        main.addWidget(self.foot_bar)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -628,13 +665,14 @@ class SettingsWindow(QWidget):
 
     def _build_pages(self) -> None:
         """(Re)construit les pages depuis la config enregistrée : sert aussi à annuler les modifications."""
-        current = max(0, self.nav.currentRow())
+        current = max(0, self.pages.currentIndex())
         while self.pages.count():
             old = self.pages.widget(0)
             self.pages.removeWidget(old)
             old.setParent(None)
             old.deleteLater()
-        for page in (self._page_session(), self._page_overlays(), self._page_bindings(),
+        self._home_key = None
+        for page in (self._page_home(), self._page_overlays(), self._page_bindings(),
                      self._page_remote(), self._page_general()):
             self.pages.addWidget(page)
             self._wire_dirty(page)
@@ -655,10 +693,26 @@ class SettingsWindow(QWidget):
             elif isinstance(widget, (KeyCaptureButton, PadCaptureButton)):
                 widget.changed.connect(self._mark_dirty)
 
-    def _navigate(self, index: int) -> None:
+    def _navigate(self, row: int) -> None:
+        index = self.nav.item(row).data(Qt.UserRole) if row >= 0 else None
+        if index is None:
+            return  # titre de section
         self.pages.setCurrentIndex(index)
         self.page_title.setText(self.page_specs[index][0])
         self.page_description.setText(self.page_specs[index][1])
+        self._update_footer()
+
+    def show_page(self, index: int) -> None:
+        """Ouvre une page par son numéro (0 = accueil), quel que soit le rang dans le menu."""
+        for row in range(self.nav.count()):
+            if self.nav.item(row).data(Qt.UserRole) == index:
+                self.nav.setCurrentRow(row)
+                return
+
+    def _update_footer(self) -> None:
+        # L'accueil n'a rien à enregistrer : la barre n'y revient que pour des réglages modifiés ailleurs
+        if hasattr(self, "foot_bar"):
+            self.foot_bar.setVisible(self.pages.currentIndex() != 0 or self.btn_save.isEnabled())
 
     def _mark_dirty(self, *args) -> None:
         if not hasattr(self, "btn_save"):
@@ -667,6 +721,7 @@ class SettingsWindow(QWidget):
         self.btn_save.setEnabled(dirty)
         self.btn_revert.setEnabled(dirty)
         self.status.setText("Modifications non enregistrées" if dirty else "")
+        self._update_footer()
 
     def revert(self) -> None:
         """Revient aux réglages enregistrés."""
@@ -700,7 +755,71 @@ class SettingsWindow(QWidget):
 
     # --- pages ---------------------------------------------------------------------------------
 
-    def _page_session(self) -> QWidget:
+    def _page_home(self) -> QWidget:
+        # Rang et MMR du mode suivi
+        self.home_icon = QLabel()
+        self.home_icon.setFixedSize(84, 84)
+        self.home_icon.setAlignment(Qt.AlignCenter)
+        self.home_mode = label("", "kicker")
+        self.home_mmr = label("—", "heroMmr")
+        self.home_rank = label("", "heroRank")
+        self.home_rank.setTextFormat(Qt.RichText)
+        self.home_next = label("", "hint")
+        self.home_phase = QLabel("")
+        self.home_phase.setObjectName("pill")
+        ident = QVBoxLayout()
+        ident.setSpacing(2)
+        ident.addWidget(self.home_mode)
+        ident.addWidget(self.home_mmr)
+        ident.addWidget(self.home_rank)
+        ident.addWidget(self.home_next)
+        hero = QFrame()
+        hero.setObjectName("hero")
+        hero_row = QHBoxLayout(hero)
+        hero_row.setContentsMargins(20, 18, 20, 18)
+        hero_row.setSpacing(18)
+        hero_row.addWidget(self.home_icon, 0, Qt.AlignTop)
+        hero_row.addLayout(ident, 1)
+        hero_row.addWidget(self.home_phase, 0, Qt.AlignTop)
+
+        # Dernières parties de la session
+        self.home_matches = QVBoxLayout()
+        self.home_matches.setSpacing(0)
+        matches = card(label("Dernières parties", "h2"), self.home_matches)
+
+        # Actions immédiates, sans passer par « Enregistrer »
+        self.reset_stats = QPushButton("Nouvelle session")
+        self.reset_stats.setObjectName("quick")
+        self.reset_stats.setToolTip("Remet victoires, défaites, série et progression à zéro, tout de suite. "
+                                    "Tes rangs et ton historique sont conservés ; une partie en cours comptera "
+                                    "dans la nouvelle session.")
+        self.reset_stats.setEnabled(self.on_reset_session is not None)
+        self.reset_stats.clicked.connect(self._reset_session)
+        self.session_feedback = label("", "ok")
+        self.session_feedback.hide()
+        actions = [label("Actions rapides", "h2")]
+        for action in self.toggles:
+            btn = QPushButton(action.text().split(" (")[0])  # « Toujours afficher (même hors du jeu) » : trop long
+            btn.setToolTip(action.text())
+            btn.setObjectName("quick")
+            btn.setCheckable(True)
+            btn.setChecked(action.isChecked())
+            btn.toggled.connect(action.setChecked)
+            action.toggled.connect(btn.setChecked)  # F8 ou le menu de l'icône restent synchronisés
+            actions.append(btn)
+        actions += [self.reset_stats, self.session_feedback]
+        quick = card(*actions)
+        quick.setFixedWidth(260)
+
+        lower = QHBoxLayout()
+        lower.setContentsMargins(0, 0, 0, 0)
+        lower.setSpacing(12)
+        lower.addWidget(matches, 1)
+        lower.addWidget(quick, 0, Qt.AlignTop)
+        lower_row = QWidget()
+        lower_row.setObjectName("plain")
+        lower_row.setLayout(lower)
+
         self.session_metrics = {}
         metrics = QHBoxLayout()
         metrics.setContentsMargins(0, 0, 0, 0)
@@ -710,29 +829,106 @@ class SettingsWindow(QWidget):
             self.session_metrics[key] = value
             metrics.addWidget(card(label(title.upper(), "kicker"), value), 1)
         metric_row = QWidget()
+        metric_row.setObjectName("plain")
         metric_row.setLayout(metrics)
         self.session_info = label("", "hint")
-        self.reset_stats = QPushButton("Réinitialiser les stats de session")
-        self.reset_stats.setEnabled(self.on_reset_session is not None)
-        self.reset_stats.clicked.connect(self._reset_session)
-        self.session_feedback = label("", "ok")
-        self.session_feedback.hide()
-        reset_row = QHBoxLayout()
-        reset_row.addWidget(self.reset_stats)
-        reset_row.addWidget(self.session_feedback)
-        reset_row.addStretch(1)
-        self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
-        self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
-        return scroll_page(metric_row, self.session_info,
-                           card(label("Une nouvelle session", "h2"),
-                                label("Tu passes du casual au ranked ? Remets les victoires, défaites, série et "
-                                      "progression à zéro, tout de suite. Tes rangs et ton historique sont conservés ; "
-                                      "une partie en cours comptera dans la nouvelle session.", "hint"),
-                                reset_row),
-                           card(label("Parties comptabilisées", "h2"), self.g_casual,
-                                label("Décoche pour ne compter que les matchs classés.", "hint")))
+        return scroll_page(hero, metric_row, self.session_info, lower_row)
+
+    def _refresh_home(self) -> None:
+        """Rang, phase et dernières parties, depuis le dernier état envoyé à l'overlay."""
+        view = self.dashboard() if self.dashboard else None
+        if not view:
+            key = None
+        else:
+            post = view.get("postgame") or {}
+            key = (view.get("connected"), view.get("phase"), view.get("mmr"), view.get("playlist", {}).get("id"),
+                   str(view.get("rank")), str((view.get("ingame") or {}).get("score")), post.get("delta"),
+                   str((view.get("session") or {}).get("matches")))
+        if key == self._home_key and self._home_key is not None:
+            return
+        self._home_key = key
+        if not view:
+            self.home_mode.setText("EN ATTENTE")
+            self.home_mmr.setText("—")
+            self.home_rank.setText("Lance Rocket League : ton rang s'affichera ici.")
+            self.home_next.setText("")
+            self.home_phase.hide()
+            self.home_icon.clear()
+            self._fill_matches([])
+            return
+
+        acc = view.get("account") or {}
+        mode = (view.get("playlist") or {}).get("name") or ""
+        self.home_mode.setText(" · ".join(p for p in (acc.get("name"), mode) if p).upper())
+        mmr = view.get("mmr")
+        self.home_mmr.setText("—" if mmr is None else f"{round(mmr):,}".replace(",", " "))
+        rank = view.get("rank")
+        if rank:
+            color = RANK_COLORS.get(rank.get("family"), "#F4F4F6")
+            div = f" · Div {rank['division']}" if rank.get("division") else ""
+            self.home_rank.setText(f'<span style="color:{color}">{rank["name"]}</span>{div}')
+            steps = []
+            if rank.get("next_division_in") is not None:
+                steps.append(f"+{rank['next_division_in']} pour la division suivante")
+            if rank.get("next_rank_in") is not None:
+                steps.append(f"+{rank['next_rank_in']} pour {rank['next_rank']}")
+            self.home_next.setText(" · ".join(steps))
+        else:
+            self.home_rank.setText("Mode non classé" if mmr is not None or mode else "MMR pas encore connu")
+            self.home_next.setText("")
+        icon = self.rank_icons.get(str(rank["tier"])) if rank else None
+        if icon:
+            self.home_icon.setPixmap(QIcon(str(icon)).pixmap(QSize(84, 84)))
+        else:
+            self.home_icon.setPixmap(glyph_icon("").pixmap(QSize(40, 40)))  # étoile, sans logo officiel
+
+        phase, ingame = view.get("phase"), view.get("ingame") or {}
+        if not view.get("connected"):
+            text = "○ Jeu non connecté"
+        elif phase == "match":
+            score = ingame.get("score") or []
+            my = ingame.get("my_team")
+            if len(score) == 2 and my in (0, 1):
+                text = f"● En partie · {score[my]} – {score[1 - my]}"
+            else:
+                text = "● En partie"
+        elif phase == "postgame":
+            text = "● Fin de partie"
+        elif phase == "freeplay":
+            text = "● Freeplay"
+        else:
+            text = "● Au menu"
+        self.home_phase.setText(text)
+        self.home_phase.setProperty("tone", "ok" if view.get("connected") else "")
+        self.home_phase.style().unpolish(self.home_phase)
+        self.home_phase.style().polish(self.home_phase)
+        self.home_phase.show()
+        self._fill_matches((view.get("session") or {}).get("matches") or [])
+
+    def _fill_matches(self, matches: list[dict]) -> None:
+        while self.home_matches.count():
+            w = self.home_matches.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        if not matches:
+            self.home_matches.addWidget(label("Aucune partie dans cette session pour l'instant.", "hint"))
+            return
+        for m in matches:
+            mark, color = RESULT_MARKS.get(m.get("result"), ("·", "#8E8E9A"))
+            score = f"{m['score_my']} – {m['score_opp']}" if m.get("score_my") is not None else ""
+            d = m.get("delta")
+            delta = "" if d is None else (f'<span style="color:{"#4ADE80" if d > 0 else "#F87171" if d < 0 else "#8E8E9A"}">'
+                                          f'{d:+d}{"" if m.get("exact") else " ≈"}</span>')
+            at = time.strftime("%H:%M", time.localtime(m["at"])) if m.get("at") else ""
+            row = QLabel(f'<table width="100%"><tr><td width="28"><b style="color:{color}">{mark}</b></td>'
+                         f'<td>{m.get("playlist") or ""}</td><td width="70">{score}</td>'
+                         f'<td width="60" align="right">{delta}</td>'
+                         f'<td width="56" align="right" style="color:#8E8E9A">{at}</td></tr></table>')
+            row.setObjectName("matchRow")
+            self.home_matches.addWidget(row)
 
     def _refresh_session(self) -> None:
+        self._refresh_home()
         if not self.session:
             self.session_info.setText("Les statistiques apparaîtront avec l'application en cours d'exécution.")
             self.game_status.hide()
@@ -1041,7 +1237,11 @@ class SettingsWindow(QWidget):
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
         luma_note = label("Demande que Luma tourne avec une scène appliquée. Rien n'est envoyé au jeu.",
                           "hint")
-        return scroll_page(card(label("Affichage", "h2"), self.g_focus, display),
+        self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
+        self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
+        return scroll_page(card(label("Session", "h2"), self.g_casual,
+                                label("Décoche pour ne compter que les matchs classés.", "hint")),
+                           card(label("Affichage", "h2"), self.g_focus, display),
                            card(label("Connexion au jeu", "h2"), game, note),
                            card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note), card(data_row))
 

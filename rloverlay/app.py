@@ -229,7 +229,8 @@ class App:
                 pad_poll=lambda: self.pads.pressed, pad_count=lambda: self.pads.connected,
                 account=lambda: self.engine.account, icon=make_icon(),
                 session=self.engine.session_summary, on_reset_session=self.engine.reset_session,
-                on_open_stats=self.open_stats_web)
+                on_open_stats=self.open_stats_web, dashboard=lambda: self._base,
+                rank_icons=self.rank_icon_files, toggles=(self.act_hide, self.act_preview))
         self.settings_win.show()
         self.settings_win.raise_()
         self.settings_win.activateWindow()
