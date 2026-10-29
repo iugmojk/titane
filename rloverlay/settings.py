@@ -254,12 +254,18 @@ STYLE_SWATCH = {
     "esport-synth": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2B0B4A, stop:0.55 #6A1B6E, "
                      "stop:1 #C2410C); " + _SW_ESPORT + "border-left: 4px solid #FFD319; color: #FFFFFF;",
                      "#F5C9FF", False),
-    "esport-glass": ("background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,0.34), "
-                     "stop:0.45 rgba(255,255,255,0.12), stop:0.55 rgba(120,90,200,0.18), stop:1 rgba(255,255,255,0.16)); "
-                     + _SW_ESPORT + "border-top: 1px solid rgba(255,255,255,0.75); "
-                     "border-bottom: 1px solid rgba(190,150,255,0.6); border-left: 4px solid #C9A6FF; color: #FFFFFF;",
-                     "#F0E8FF", False),
+    "esport-outline": ("background: rgba(0,0,0,0.16); " + _SW_ESPORT + "border-top: 1px solid rgba(255,255,255,0.7); "
+                       "border-bottom: 1px solid rgba(255,255,255,0.7); border-left: 4px solid #B06BFF; color: #EEF2FF;",
+                       "#C9D0E4", False),
 }
+
+
+for _studio_style, _studio_radius, _studio_two_lines in (
+        ("studio-banner", 8, False), ("studio-horizontal", 14, True),
+        ("studio-vertical", 14, True), ("studio-tower", 16, True)):
+    STYLE_SWATCH[_studio_style] = (
+        f"background: #10141D; border: 1px solid #303B4D; border-radius: {_studio_radius}px; "
+        "border-left: 4px solid #B06BFF; color: #FFFFFF;", "#AAB7CA", _studio_two_lines)
 
 
 def style_parts(st: str) -> tuple[str, str]:
@@ -283,7 +289,15 @@ class StyleTile(QPushButton):
         qss, sub, two_lines = STYLE_SWATCH[st]
         gem = '<span style="color:#B06BFF">◆</span>'
         rank = f'<span style="color:{sub}; font-size:10px; font-weight:600">Champ I · II</span>'
-        if st == "icon":
+        if st == "studio-banner":
+            text = f'<span style="color:#33EF9B">5V</span>&nbsp; <span style="color:#FF575F">3D</span>&nbsp; {gem} 1 197'
+        elif st == "studio-horizontal":
+            text = '<span style="color:#33EF9B">5V</span>&nbsp;&nbsp; <span style="color:#FF575F">3D</span><br>◆ 1 197&nbsp;&nbsp; 3V'
+        elif st == "studio-vertical":
+            text = '<span style="color:#33EF9B">Victoires 5</span><br><span style="color:#FF575F">Défaites 3</span><br>◆ 1 197 · 3V'
+        elif st == "studio-tower":
+            text = f"{gem}<br>1 197<br>{rank}"
+        elif st == "icon":
             text = f"{gem}&nbsp; 1 197"
         elif two_lines:
             text = f"{gem}&nbsp; 1 197<br>{rank}"

@@ -267,24 +267,18 @@
   .st-esport-synth .cx .sep { background: rgba(255,211,25,.6); }
   .st-esport-synth .cx-pill { background: rgba(0,0,0,.3); }
   .st-esport-synth .cx-prow .nm { color: #fff; }
-  /* Esport verre : bandeau incliné en verre liquide, reflet en haut, bords lumineux, teinte du rang.
-     Le flou de l'arrière-plan reste sans effet (la fenêtre transparente ne voit pas le jeu) : le verre tient aux reflets. */
-  .st-esport-glass { --rk: var(--myrc, var(--rc, var(--accent))); --muted: rgba(255,255,255,.78); --faint: rgba(255,255,255,.55);
-    --line: rgba(255,255,255,.28);
-    background: linear-gradient(180deg, rgba(255,255,255,.30) 0, rgba(255,255,255,.10) 44%, rgba(255,255,255,.03) 56%,
-                                rgba(255,255,255,.12) 100%),
-                linear-gradient(100deg, color-mix(in srgb, var(--rk) 26%, rgba(14,18,32,.42)), rgba(14,18,32,.30)) !important;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -1px 0 rgba(255,255,255,.30),
-                inset 0 10px 14px -10px rgba(255,255,255,.55),
-                inset 0 -8px 16px -8px color-mix(in srgb, var(--rk) 70%, transparent) !important;
-    backdrop-filter: blur(14px) saturate(1.8) !important; }
-  .st-esport-glass, .st-esport-glass * { text-shadow: 0 1px 2px rgba(0,0,0,.55), 0 0 10px rgba(0,0,0,.25); }
-  .st-esport-glass::after { background: linear-gradient(180deg, color-mix(in srgb, var(--rk) 45%, #fff), var(--rk)); }
-  .st-esport-glass :is(.cx-mmr, .cx-verdict:not(.w):not(.l):not(.a), .cx-prow .nm, .cx-prow .mm) { color: #fff; }
-  .st-esport-glass .cx .sep { background: linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,.15)); }
-  .st-esport-glass :is(.cx-pill, .cx-prow .pf) { background: linear-gradient(180deg, rgba(255,255,255,.32), rgba(255,255,255,.10));
-    border: 1px solid rgba(255,255,255,.35); box-shadow: inset 0 1px 0 rgba(255,255,255,.6); }
-  .st-esport-glass .bar { background: rgba(255,255,255,.18); }
+  /* Esport contour : le bandeau incliné presque transparent, cerné d'un liseré blanc (les bords inclinés sont des
+     dégradés, une bordure serait coupée par le clip-path), barre oblique du rang */
+  .st-esport-outline { --rk: var(--myrc, var(--rc, var(--accent))); --ol: rgba(255,255,255,.65);
+    background: linear-gradient(to bottom right, transparent calc(50% - 1.8px), var(--ol) calc(50% - 1.3px),
+                                var(--ol) calc(50% - .3px), transparent 50%) right top / 14px 100% no-repeat,
+                rgba(0,0,0,.16) !important;
+    box-shadow: inset 0 1.5px 0 var(--ol), inset 0 -1.5px 0 var(--ol) !important; backdrop-filter: none !important; }
+  .st-esport-outline, .st-esport-outline * { text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+  .st-esport-outline::after { background: var(--rk); }
+  .st-esport-outline .cx .sep { background: rgba(255,255,255,.45); }
+  .st-esport-outline :is(.cx-mmr, .cx-prow .nm, .cx-prow .mm) { color: #fff; }
+  .st-esport-outline .cx-pill { background: none; border: 1px solid rgba(255,255,255,.45); }
   /* Carte esport : la carte détaillée en bandeau incliné, angles vifs */
   .st-card-esport :is(.mmr, .verdict, .rankname, .to, .rn) { font-style: italic; text-transform: uppercase; }
   .st-card-esport :is(.label, .chip, .promo) { font-style: italic; }
@@ -401,6 +395,78 @@
   .st-pills .cx-prow { padding: 2px 12px 2px 5px; box-shadow: inset 3px 0 0 var(--tc), 0 4px 12px rgba(0,0,0,.35); }
   .st-pills .timer { display: none; }
 
+  /* Studio : compositions inspirées des présentations de RL Overlay Studio.
+     Données Titane uniquement ; aucun classement mondial déduit du MMR. */
+  :is(#ingame, #session, #players, #postgame).studio-layout {
+    --muted: #aab7ca; --faint: #8593aa;
+    border: 1px solid #2a3445; border-radius: 18px; padding: 14px;
+    background: linear-gradient(115deg, #1b202b, #0b0f18 55%, #151b26);
+    box-shadow: inset 0 1px 0 #ffffff08, 0 8px 24px #0004; }
+  .studio-layout .sx-mode { color: var(--muted); font-size: 10px; font-weight: 750; letter-spacing: .12em;
+    text-transform: uppercase; overflow-wrap: anywhere; }
+  .studio-layout .sx-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .studio-layout .sx-stat { min-width: 0; padding: 4px 18px; display: flex; flex-direction: column;
+    justify-content: center; gap: 8px; }
+  .studio-layout .sx-stat + .sx-stat { border-left: 1px solid #ffffff20; }
+  .studio-layout .sx-label { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .14em;
+    text-transform: uppercase; font-style: italic; }
+  .studio-layout .sx-value { font: 800 29px/1.1 var(--num); white-space: nowrap; }
+  .studio-layout .sx-value.w { color: #33ef9b; }
+  .studio-layout .sx-value.l { color: #ff575f; }
+  .studio-layout .sx-value.up { color: #33ef9b; }
+  .studio-layout .sx-rank { display: flex; align-items: center; gap: 9px; }
+  .studio-layout .sx-foot { display: flex; justify-content: space-between; gap: 18px; margin: 12px 4px 0;
+    font-size: 11px; color: var(--muted); }
+  .studio-layout .sx-foot > span { min-width: 0; overflow-wrap: anywhere; }
+  .studio-layout .cx-spark { width: 100%; height: 44px; margin: 14px 0 0; }
+  :is(#ingame, #session).st-studio-banner { width: 600px; max-width: calc(100vw - 48px); }
+  :is(#ingame, #session).st-studio-horizontal,
+  :is(#ingame, #session).st-studio-vertical { padding: 0; border: 0; background: none; box-shadow: none; }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stats { gap: 9px; }
+  .st-studio-horizontal .sx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-studio-vertical .sx-stats { grid-template-columns: minmax(0, 1fr); }
+  :is(#ingame, #session).st-studio-horizontal { width: 570px; max-width: calc(100vw - 48px); }
+  :is(#ingame, #session).st-studio-vertical { width: 310px; max-width: calc(100vw - 48px); }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stat {
+    flex-direction: row; justify-content: space-between; align-items: center; gap: 12px;
+    min-height: 58px; padding: 10px 18px; border: 1px solid #2b3648; border-radius: 14px 30px 30px 14px;
+    background: linear-gradient(100deg, #242a36, #0c111b 48%, #141b26); }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stat + .sx-stat { border-left: 1px solid #2b3648; }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stat.sx-rating { border-left: 3px solid var(--rc); }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-foot { background: #0c111bed; padding: 10px 12px;
+    margin: 9px 0 0; border: 1px solid #2b3648; border-radius: 10px; }
+  :is(.st-studio-horizontal, .st-studio-vertical) .cx-spark { background: #0c111bed; border-radius: 10px; padding: 6px; }
+  :is(#ingame, #session).st-studio-tower { width: 222px; text-align: center; }
+  .st-studio-tower .sx-mode { border: 1px solid #30394a; border-radius: 999px; padding: 5px 9px; }
+  .st-studio-tower .sx-ring { width: 128px; height: 128px; border-radius: 50%; padding: 4px; margin: 16px auto 12px;
+    background: conic-gradient(from -90deg, var(--rc) var(--sx-progress), #2c3444 0); }
+  .st-studio-tower .sx-ring-inner { width: 100%; height: 100%; border-radius: 50%; background: #0c1019;
+    display: grid; place-items: center; box-shadow: inset 0 0 24px color-mix(in srgb, var(--rc) 15%, transparent); }
+  .st-studio-tower .sx-rankname { font-weight: 750; margin: 9px 0 4px; overflow-wrap: anywhere; }
+  .st-studio-tower .sx-division { color: var(--muted); font-size: 11px; }
+  .st-studio-tower .sx-mmr { font: 800 38px/1.2 var(--num); margin: 12px 0; }
+  .st-studio-tower .sx-mmr small { font: 700 10px var(--ui); color: var(--muted); }
+  .st-studio-tower .sx-next { display: inline-block; color: #e9d29a; background: #e8bc4920;
+    border: 1px solid #e8bc4940; border-radius: 999px; padding: 5px 9px; font-size: 10px; }
+  .st-studio-tower .sx-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .st-studio-tower .sx-stat { padding: 9px 4px; border: 1px solid #30394a; border-radius: 12px; background: #ffffff06; }
+  .st-studio-tower .sx-label { font-size: 8px; letter-spacing: .03em; }
+  .st-studio-tower .sx-value { font-size: 22px; }
+  .st-studio-tower .sx-foot { justify-content: center; flex-wrap: wrap; gap: 5px; }
+  #players.studio-layout { background: none; border: none; box-shadow: none; padding: 0; max-width: calc(100vw - 48px); }
+  .studio-layout .cx-team { border: 0; padding: 0; gap: 7px; }
+  .studio-layout .cx-team + .cx-team { margin-top: 14px; }
+  .studio-layout .cx-prow { grid-template-columns: 34px minmax(100px, 150px) 64px; gap: 4px 10px; padding: 9px 14px;
+    border: 1px solid #30394a; border-radius: 16px; background: linear-gradient(100deg,
+    color-mix(in srgb, var(--tc) 35%, #141a27), #080d17 62%); }
+  .studio-layout .cx-prow > .badge { grid-row: span 2; }
+  .studio-layout .cx-prow .mm { grid-column: 3; grid-row: 1 / span 2; font-size: 22px; }
+  .studio-layout .cx-prow .en { grid-column: 2; font-size: 10px; white-space: normal; }
+  .studio-layout .cx-prow.me .nm { color: #33ef9b; }
+  #postgame.studio-layout { max-width: calc(100vw - 48px); }
+  #postgame.studio-layout .cx { flex-wrap: wrap; white-space: normal; }
+  #postgame.studio-layout .cx-verdict { font-size: 23px; }
+
   /* --- statut (petit bandeau en bas, si l'API n'est pas joignable) --------------------------- */
   #status { bottom: 14px; left: 50%; transform: translate(-50%, 6px); padding: 7px 12px; font-size: 12px; color: var(--muted);
             border-radius: 999px; }
@@ -414,12 +480,17 @@
   /* --- barre de démo --------------------------------------------------------------------------- */
   #demobar { position: fixed; bottom: 12px; left: 12px; display: none; gap: 6px; flex-wrap: wrap; z-index: 10; }
   body.demo #demobar { display: flex; }
+  body.demo.capture #demobar { display: none; }
   #demobar button { font: 600 12px var(--ui); color: var(--text); background: rgba(0,0,0,.55); border: 1px solid var(--line);
                     padding: 7px 10px; border-radius: 8px; cursor: pointer; pointer-events: auto; }
   #demobar button.on { background: var(--accent); color: #0b1020; }
 
   @media (max-width: 760px) {
     #ingame, #postgame, #players, #session { width: calc(100vw - 32px) !important; }
+    .st-studio-banner .sx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
+    .st-studio-banner .sx-stat:nth-child(3) { border-left: 0; }
+    :is(#ingame, #session).st-studio-tower { width: min(222px, calc(100vw - 48px)) !important; }
+    .studio-layout .sx-foot { flex-wrap: wrap; gap: 6px; }
   }
 </style>
 </head>
@@ -474,6 +545,7 @@ function animateNumber(el, to) {
 }
 
 function renderIngame(s) {
+  if (styleOf(s, "ingame").startsWith("studio-")) return renderStudio(s, "ingame");
   if (baseOf(s, "ingame") !== "card") return renderIngameCompact(s);
   const r = s.rank, pl = (s.ingame && s.ingame.playlist) || s.playlist;
   const name = r ? `${r.name}${r.division ? `<small>Div ${r.division}</small>` : ""}` : (pl.ranked ? "Rang inconnu" : "MMR caché");
@@ -580,6 +652,7 @@ function ago(ts) {
 }
 
 function renderSession(s) {
+  if (styleOf(s, "session").startsWith("studio-")) return renderStudio(s, "session");
   if (baseOf(s, "session") !== "card") return renderSessionCompact(s);
   const r = s.rank, sv = s.session_view || { history: [], matches: [] }, se = s.session || {};
   const total = (se.wins || 0) + (se.losses || 0);
@@ -615,13 +688,13 @@ const ALL_STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "ou
                     "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills",
                     "esport-team", "esport-rank", "esport-light", "esport-duo", "card-esport",
                     "esport-neon", "esport-gold", "esport-carbon", "esport-speed", "esport-synth",
-                    "esport-glass"];
+                    "esport-outline", "studio-banner", "studio-horizontal", "studio-vertical", "studio-tower"];
 const STYLE_BASE = { card: "card", "card-neon": "card", "card-light": "card", "card-esport": "card" };
 // Variantes : la classe du style parent s'ajoute à la leur
 const STYLE_PARENT = { "esport-team": "esport", "esport-rank": "esport", "esport-light": "esport", "esport-duo": "esport",
                        "card-esport": "esport", "esport-neon": "esport", "esport-gold": "esport",
                        "esport-carbon": "esport", "esport-speed": "esport", "esport-synth": "esport",
-                       "esport-glass": "esport" };
+                       "esport-outline": "esport" };
 const styleOf = (s, k) => {
   const st = (((s.layout || {})[k] || {}).style) || DEFAULT_LAYOUT[k].style;
   return ALL_STYLES.includes(st) ? st : "compact";
@@ -649,6 +722,40 @@ function startTimer(p) {
     t.style.transition = "none"; t.style.transform = "scaleX(1)";
     requestAnimationFrame(() => { t.style.transition = `transform ${p.seconds_left}s linear`; t.style.transform = "scaleX(0)"; });
   }
+}
+
+function renderStudio(s, panel) {
+  const r = s.rank, se = s.session || {}, st = s.streak || {};
+  const pl = (panel === "ingame" && s.ingame && s.ingame.playlist) || s.playlist;
+  const tower = styleOf(s, panel) === "studio-tower", id = panel === "ingame" ? "ig-mmr" : "se-mmr";
+  const streak = st.type && st.count ? `${st.count}${st.type === "W" ? "V" : "D"}` : "—";
+  const stat = (label, value, cls = "", extra = "") => `<div class="sx-stat ${extra}"><span class="sx-label">${label}</span><span class="sx-value ${cls}">${value}</span></div>`;
+  const rating = `<span id="${id}">${fmt(s.mmr)}</span>`;
+  const progressValue = r && Number.isFinite(r.progress) ? Math.max(0, Math.min(1, r.progress)) : 0;
+  const divisionTarget = r && r.next_division_in != null ? `Div suivante +${fmt(r.next_division_in)}` : "";
+  const next = r && r.next_rank && r.next_rank_in != null ? `${esc(shortRank(r.next_rank))} +${fmt(r.next_rank_in)}` : "";
+  const delta = se.mmr_delta == null ? "" : `<span class="${se.mmr_delta > 0 ? "up" : se.mmr_delta < 0 ? "down" : ""}">${sign(se.mmr_delta)} MMR session</span>`;
+  $(panel).style.setProperty("--rc", r ? FAMILY_COLOR(r.family) : "var(--accent)");
+  const stats = stat("Victoires", se.wins || 0, "w") + stat("Défaites", se.losses || 0, "l") +
+    (tower ? "" : stat("MMR", `<span class="sx-rank">${badge(r, 28)}${rating}</span>`, "", "sx-rating")) +
+    stat("Série", streak, st.type === "W" ? "w" : st.type === "L" ? "l" : "");
+  $(panel).innerHTML = tower ? `
+    <div class="sx-mode">${esc(pl ? pl.name : "Session")}</div>
+    <div class="sx-ring" style="--sx-progress:${progressValue * 100}%" title="Progression dans la division">
+      <div class="sx-ring-inner">${badge(r, 82)}</div></div>
+    ${divisionTarget || next ? `<div class="sx-next">${divisionTarget || next}</div>` : ""}
+    <div class="sx-rankname">${esc(r ? r.name : "Rang inconnu")}</div>
+    <div class="sx-division">${r && r.division ? `Division ${esc(r.division)}` : "—"}</div>
+    <div class="sx-mmr">${rating} <small>MMR</small></div>
+    <div class="sx-stats">${stats}</div><div class="sx-foot">${delta}</div>` : `
+    <div class="sx-stats">${stats}</div><div class="sx-foot">
+      <span><span class="sx-mode">${esc(pl ? pl.name : "Session")}</span> · ${rankLine(r, pl)}</span>
+      <span>${[divisionTarget, next].filter(Boolean).join(" · ")}</span>${delta}</div>${thinBar(r)}`;
+  if (panel === "session") {
+    const hist = (s.session_view || {}).history || [];
+    $(panel).innerHTML += `<div class="cx-spark">${hist.length > 1 ? sparkline(hist, false) : `<span class="empty">Courbe après quelques parties</span>`}</div>`;
+  }
+  animateNumber($(id), s.mmr);
 }
 
 function renderIngameCompact(s) {
@@ -751,6 +858,7 @@ function applyLayout(layout) {
     const st = ALL_STYLES.includes(L.style) ? L.style : "compact";
     [...el.classList].filter((c) => c.startsWith("st-") || c.startsWith("base-")).forEach((c) => el.classList.remove(c));
     el.classList.add(`st-${st}`, `base-${STYLE_BASE[st] || "compact"}`);
+    el.classList.toggle("studio-layout", st.startsWith("studio-"));
     if (STYLE_PARENT[st]) el.classList.add(`st-${STYLE_PARENT[st]}`);
     el.style.setProperty("--op", String(Math.max(0.15, Math.min(1, Number(L.opacity) || 1))));
   }
@@ -860,6 +968,7 @@ var DEMO = (() => {
 
 if (new URLSearchParams(location.search).has("demo")) {
   document.body.classList.add("demo");
+  document.body.classList.toggle("capture", new URLSearchParams(location.search).has("capture"));
   // ?demo&icons : utilise les logos du dossier ranks/ du projet (servir le projet entier, pas seulement web/)
   if (new URLSearchParams(location.search).has("icons")) {
     for (let t = 0; t <= 22; t++) RANK_ICONS[String(t)] = `../ranks/${t}.webp`;

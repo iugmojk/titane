@@ -27,7 +27,7 @@ STYLES = ["compact", "minimal", "card", "esport", "neon", "light", "outline", "a
           "card-neon", "card-light", "rank", "team", "stream", "ticker", "contrast", "pills",
           "esport-team", "esport-rank", "esport-light", "esport-duo", "card-esport",
           "esport-neon", "esport-gold", "esport-carbon", "esport-speed", "esport-synth",
-          "esport-glass"]
+          "esport-outline", "studio-banner", "studio-horizontal", "studio-vertical", "studio-tower"]
 STYLE_LABELS = {
     "compact": "Compact (une ligne, fond discret)",
     "minimal": "Minimal (texte seul, sans fond)",
@@ -56,7 +56,11 @@ STYLE_LABELS = {
     "esport-carbon": "Esport carbone (fibre de carbone, liseré du rang)",
     "esport-speed": "Esport vitesse (traits de vitesse du rang)",
     "esport-synth": "Esport rétro (coucher de soleil synthwave)",
-    "esport-glass": "Esport verre (verre liquide, reflets et bords lumineux)",
+    "esport-outline": "Esport contour (bandeau incliné presque transparent, liseré)",
+    "studio-banner": "Studio bandeau (quatre compteurs, lignes sobres)",
+    "studio-horizontal": "Studio horizontal (capsules sur deux colonnes)",
+    "studio-vertical": "Studio vertical (capsules empilées)",
+    "studio-tower": "Studio tour (grand rang, anneau de progression)",
 }
 OVERLAY_LABELS = {
     "ingame": "En partie",

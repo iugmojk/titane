@@ -58,6 +58,13 @@ attente propose de les enregistrer. L'état de la connexion au jeu s'affiche sou
 
 ### Styles
 
+Quatre présentations **Studio**, inspirées des [aperçus de RL Overlay Studio](https://github.com/Lukiseven/-RL-Overlay-Studio-Best-MMR-WIN-LOSES-STREAK-Overlay-Rocket-League#02--streaming-overlays),
+sont disponibles : **bandeau** à quatre compteurs, **horizontal** sur deux colonnes,
+**vertical** en capsules empilées et **tour** avec grand logo de rang et anneau de progression
+dans la division. Elles habillent aussi les joueurs, la fin de partie et le récap de session.
+Ces présentations utilisent les données de Titane ; elles n'ajoutent pas de classement mondial.
+L'aperçu sans jeu accepte par exemple `?demo&icons&style=studio-tower`.
+
 Le style s'applique à tous les overlays à la fois (`overlay_style` dans la config ; depuis la config v5,
 qui reprend le style le plus utilisé des anciens réglages par overlay).
 
@@ -77,8 +84,7 @@ Habillages du même contenu sur une ligne :
   - **Esport carbone** : fibre de carbone tissée, liseré du rang.
   - **Esport vitesse** : traits de vitesse à la couleur du rang, lueur en bout de bandeau.
   - **Esport rétro** : coucher de soleil synthwave, liseré jaune.
-  - **Esport verre** : façon verre liquide, bandeau translucide avec reflet, bords lumineux et teinte du rang. La
-    fenêtre de l'overlay ne voit pas l'image du jeu : pas de flou derrière, l'effet tient aux reflets.
+  - **Esport contour** : le bandeau incliné presque transparent, cerné d'un liseré blanc, barre du rang.
 - **Néon** : fond sombre, contour et chiffres lumineux à la couleur du rang.
 - **Clair** : verre blanc, texte sombre.
 - **Contour** : presque transparent, simple liseré blanc.
