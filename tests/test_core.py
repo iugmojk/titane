@@ -176,6 +176,24 @@ ROSTER = [pl("VtIrad", ME, 0, 1, 300), pl("Mate", "Steam|111|0", 0, 2, 200),
           pl("Opp1", "Epic|e1|0", 1, 3, 250), pl("Opp2", "PS4|999|0", 1, 4, 100)]
 
 
+class FakeProbe:
+    """Sonde sans Windows : deux mesures, la seconde (CPU à 97 %) couvre le moment présent."""
+
+    def __init__(self):
+        self.calls = []
+
+    def begin(self):
+        self.calls.append("begin")
+
+    def end(self):
+        self.calls.append("end")
+        now = time.time()
+        base = {"ram": 60, "avail_mb": 8000, "gpu": 80.0, "vram_mb": 3000, "rl": 9.0, "lan": 1, "wan": 20}
+        return {"net": {"adapter": "Ethernet", "type": "ethernet"},
+                "samples": [{**base, "at": now - 30, "cpu": 23.0, "procs": {"Discord.exe": 2.0}},
+                            {**base, "at": now + 1, "cpu": 97.0, "procs": {"OneDrive.exe": 40.0}}]}
+
+
 class TestEngine(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -643,35 +661,45 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(me["rank"]["name"], "Champion I")
         self.assertEqual(self.e.view()["mmr"], 1382)
 
-    def test_lag_alert_after_the_match(self):
+    def test_each_match_keeps_its_lag_measures_without_showing_them(self):
+        probe = FakeProbe()
+        self.e.probe = probe
         for i in range(6):
             self.store.add_region_ping("EU", 24.0, time.time() - 3600 + i)
         self.e.on_log_event(LogEvent("ping", {"region": "EU", "ms": 48.0}), False)
         self.queue(50.1456)
         self.e.on_hitch(0.3)  # hors partie : ignoré
         self.e.on_stats_event("UpdateState", upd("lag", ROSTER))
-        for sec in (0.2, 0.62, 0.18):
+        self.assertEqual(probe.calls, ["begin"])
+        for sec in (0.2, 0.62):
             self.e.on_hitch(sec)
         self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 1})
-        self.assertEqual(self.e.view()["postgame"]["lag"],
-                         {"pc": {"count": 3, "worst_ms": 620}, "net": {"region": "EU", "ms": 48, "usual": 24}})
+        self.assertEqual(probe.calls, ["begin", "end"])
+        self.assertNotIn("lag", self.e.view()["postgame"])  # rien à l'écran : tout va dans le rapport
         self.e.on_log_event(LogEvent("disconnect"), False)  # lue juste après la fin
-        self.assertEqual(self.e.view()["postgame"]["lag"]["disconnects"], 1)
-        # Partie suivante sans nouvelle recherche, un seul petit figeage : rien à signaler
-        self.e.on_stats_event("UpdateState", upd("calme", ROSTER))
-        self.e.on_hitch(0.2)
-        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
-        self.assertIsNone(self.e.view()["postgame"]["lag"])
+        (row,) = self.store.match_health()
+        self.assertEqual((row["result"], row["score_my"], row["offline"]), ("L", 0, 0))
+        d = row["data"]
+        self.assertEqual([h["ms"] for h in d["hitches"]], [200, 620])
+        self.assertEqual(d["hitches"][1]["cpu"], 97.0)  # la mesure de la seconde du figeage
+        self.assertEqual(d["mm_ping"], {"region": "EU", "ms": 48.0, "usual": 24.0})
+        self.assertEqual(d["disconnects"], 1)
+        self.assertEqual(d["system"]["cpu"], {"avg": 60.0, "max": 97.0})
+        # Partie coupée avant la fin, sans nouvelle recherche : gardée quand même pour le rapport
+        self.e.on_stats_event("UpdateState", upd("coupee", ROSTER))
+        self.e.on_log_event(LogEvent("disconnect"), False)
+        self.e.on_stats_event("MatchDestroyed", {"MatchGuid": "coupee"})
+        self.e.match["left_at"] -= 5
+        self.e.tick()
+        row = self.store.match_health()[-1]
+        self.assertEqual((row["result"], row["match_id"], row["data"]["disconnects"]), (None, None, 1))
+        self.assertIsNone(row["data"]["mm_ping"])
 
-    def test_ping_alert_needs_a_usual_ping_and_ignores_old_log(self):
+    def test_old_log_pings_are_not_recorded(self):
         self.e.on_log_event(LogEvent("ping", {"region": "EU", "ms": 90.0}), True)
         self.e.on_log_event(LogEvent("ping", {"region": "EU", "ms": 90.0}), False)
         self.assertIsNone(self.e.last_ping["usual"])
-        self.assertIsNone(self.store.usual_ping(2))  # la relecture du vieux log n'est pas enregistrée
-        self.queue(50.1456)
-        self.e.on_stats_event("UpdateState", upd("g", ROSTER))
-        self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
-        self.assertIsNone(self.e.view()["postgame"]["lag"])
+        self.assertIsNone(self.store.usual_ping(2))
 
     def test_mate_without_doubles_rank_does_not_borrow_casual_or_other_rank(self):
         self.queue(64.1, playlist=2)

@@ -603,6 +603,7 @@ class SettingsWindow(QWidget):
                  account: Callable[[], dict | None], icon=None,
                  session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None,
                  on_open_stats: Callable[[], None] | None = None, on_export: Callable[[Path], int] | None = None,
+                 on_report: Callable[[Path], int] | None = None,
                  dashboard: Callable[[], dict | None] | None = None, rank_icons: dict[str, Path] | None = None,
                  toggles: tuple[QAction, ...] = ()):
         super().__init__()
@@ -612,6 +613,7 @@ class SettingsWindow(QWidget):
         self.session, self.on_reset_session = session, on_reset_session
         self.on_open_stats = on_open_stats
         self.on_export = on_export          # (chemin) -> nombre de parties exportées
+        self.on_report = on_report          # (chemin) -> nombre de parties dans le rapport de lag
         self.dashboard = dashboard          # () -> dernier état de l'overlay (Engine.view), ou None sans le jeu
         self.rank_icons = rank_icons or {}  # tier -> logo de rang fourni par l'utilisateur
         self.toggles = toggles              # actions cochables du menu de l'icône (masquer, toujours afficher)
@@ -1329,10 +1331,18 @@ class SettingsWindow(QWidget):
             export.setToolTip("Un fichier JSON avec tout l'historique, à donner à une IA pour avoir son avis")
             export.clicked.connect(self._export)
             data_row.addWidget(export)
+        if self.on_report is not None:
+            report = QPushButton("Rapport de lag…")
+            report.setToolTip("Les problèmes mesurés pendant tes parties et la config du PC, à donner à une IA "
+                              "pour trouver quoi régler")
+            report.clicked.connect(self._report)
+            data_row.addWidget(report)
         data_row.addStretch(1)
         self.export_result = label("Exporter : toutes tes parties (score, stats, joueurs, buts), l'évolution du "
                                    "MMR et les pings dans un seul fichier JSON qui s'explique lui-même, prêt à "
-                                   "donner à une IA. Ni réglages ni clés API.", "hint")
+                                   "donner à une IA. Ni réglages ni clés API.<br>Rapport de lag : figeages du "
+                                   "jeu, charge du PC, pings vers ta box et internet, coupures, partie par partie, "
+                                   "avec la config du PC et du jeu. Ni pseudo ni adresse.", "hint")
         note = label("Le port doit correspondre à « Port » dans TAStatsAPI.ini (49123 par défaut). Le port et le "
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
         luma_note = label("Demande que Luma tourne avec une scène appliquée. Rien n'est envoyé au jeu.",
@@ -1418,19 +1428,27 @@ class SettingsWindow(QWidget):
             self.g_log.setText(path)
 
     def _export(self) -> None:
+        self._save_data("export", "Exporter toutes les données", "JSON (*.json)", self.on_export, "exportée")
+
+    def _report(self) -> None:
+        self._save_data("rapport-lag", "Rapport de lag", "Markdown (*.md)", self.on_report, "dans le rapport")
+
+    def _save_data(self, stem: str, title: str, filt: str, write: Callable[[Path], int], done: str) -> None:
         folder = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or Path.home())
-        start = (folder if folder.is_dir() else Path.home()) / f"{APP_NAME}-export-{time.strftime('%Y-%m-%d')}.json"
-        path, _ = QFileDialog.getSaveFileName(self, "Exporter toutes les données", str(start), "JSON (*.json)")
+        ext = filt.split("*")[1].rstrip(")")
+        start = (folder if folder.is_dir() else Path.home()) / f"{APP_NAME}-{stem}-{time.strftime('%Y-%m-%d')}{ext}"
+        path, _ = QFileDialog.getSaveFileName(self, title, str(start), filt)
         if not path:
             return
         try:
-            n = self.on_export(Path(path))
+            n = write(Path(path))
         except Exception as e:  # disque plein, dossier protégé…
-            self.export_result.setText(f"Export impossible : {e}")
+            self.export_result.setText(f"{title} impossible : {e}")
             set_tone(self.export_result, "err")
             return
-        self.export_result.setText(f"{n} partie{'s' if n > 1 else ''} exportée{'s' if n > 1 else ''} dans "
-                                   f"{Path(path).name} ✓")
+        plural = "s" if n > 1 else ""
+        verb = f"{done}{plural}" if done == "exportée" else done
+        self.export_result.setText(f"{n} partie{plural} {verb} : {Path(path).name} ✓")
         set_tone(self.export_result, "ok")
 
     def _test_remote(self) -> None:

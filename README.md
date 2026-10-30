@@ -46,7 +46,7 @@ La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres 
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données** |
+| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données**, **rapport de lag** |
 
 **Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
 action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
@@ -70,17 +70,23 @@ ses exemples ressemblent à des km/h : une valeur au-delà de 250 est convertie 
 un message discret apparaît sur l'écran de fin (après une défaite) et sur l'overlay de session. Il s'efface
 dès que la session repart.
 
-**Diagnostic de lag.** L'écran de fin ajoute une ligne ⚠ seulement quand la partie sort de l'ordinaire :
-- *PC* : 3 figeages du jeu ou plus, ou un seul d'au moins 0,4 s. Un figeage, c'est l'API de stats qui se tait
-  plus de 0,15 s alors qu'elle envoie `PacketSendRate` messages par seconde depuis la boucle du jeu. Les messages
-  arrivés groupés (retard de l'app, pas du jeu), les buts, ralentis et pauses ne comptent pas.
-- *Réseau* : le ping vers le serveur de matchmaking le plus proche, que le jeu écrit dans `Launch.log` à chaque
-  recherche, dépasse ton habituel (médiane des 20 dernières recherches, à partir de 5) de 15 ms et de moitié.
-- *Coupure* : la liaison avec le serveur de partie se ferme pour une autre raison qu'une fin de partie ou
-  une sortie volontaire.
+**Rapport de lag.** Pendant chaque partie, l'app mesure ce qui peut faire laguer, sans rien afficher :
+- *figeages du jeu* : l'API de stats se tait plus de 0,15 s alors qu'elle envoie `PacketSendRate` messages par
+  seconde depuis la boucle du jeu (les messages arrivés groupés, donc en retard côté app, les buts, ralentis et
+  pauses ne comptent pas) ;
+- *charge du PC*, une fois par seconde : CPU, part de Rocket League, GPU, RAM, processus les plus actifs. Les
+  temps CPU viennent de l'instantané système de Windows : aucun processus n'est ouvert, le jeu non plus ;
+- *réseau* : débit et erreurs de la carte, signal Wi-Fi, un ping par seconde vers ta box et vers `1.1.1.1`
+  (pertes, gigue), le ping que le jeu écrit dans `Launch.log` avant chaque recherche, et les coupures avec le
+  serveur de partie.
 
-Le ping et la perte de paquets mesurés par le jeu en partie ne sont exposés nulle part : pour ceux-là,
-Paramètres du jeu → Interface → graphiques de performance.
+Avancé → « Rapport de lag… » écrit un fichier Markdown à donner à une IA : une consigne qui lui demande
+diagnostic, corrections et angles morts, la config du PC et du jeu (Windows, CPU, GPU et pilote, plan
+d'alimentation, mode Jeu, Game Bar, carte réseau, réglages graphiques), puis les 50 dernières parties et leurs
+figeages avec la charge du PC à ce moment. Ni pseudo, ni identifiant, ni adresse. Sans ouvrir l'app :
+`.venv\Scripts\python -m rloverlay --report [chemin]` (base lue en lecture seule, dans Téléchargements par défaut).
+Le jeu n'expose ni ses images par seconde ni son ping en partie : pour ceux-là, Paramètres du jeu → Interface
+→ graphiques de performance.
 
 **Promotion.** Un changement de rang ou de division en fin de partie est animé une fois : éclat à la couleur
 du nouveau rang et logo qui arrive en tournant (plus sobre pour une rétrogradation). Les animations sont

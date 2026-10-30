@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import statistics
 import threading
@@ -76,16 +77,32 @@ CREATE TABLE IF NOT EXISTS region_pings (
     ms          REAL NOT NULL,
     at          REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS match_health (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id    INTEGER REFERENCES matches(id) ON DELETE SET NULL,  -- NULL : partie non gardée (coupure, hors ligne…)
+    started_at  REAL NOT NULL,
+    ended_at    REAL NOT NULL,
+    playlist    INTEGER,
+    result      TEXT,
+    offline     INTEGER NOT NULL DEFAULT 0,
+    data        TEXT NOT NULL           -- JSON : figeages, coupures, ping, charge du PC et du réseau (sysprobe)
+);
+CREATE INDEX IF NOT EXISTS idx_health_started ON match_health(started_at);
 """
 
 
 class Store:
-    def __init__(self, path: Path | str):
-        self.db = sqlite3.connect(str(path), check_same_thread=False)
+    def __init__(self, path: Path | str, readonly: bool = False):
+        """readonly : lecture seule, pour lire la base pendant que l'app tourne (rapport en ligne de commande)."""
+        if readonly:
+            self.db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+        else:
+            self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA foreign_keys = ON")
-        self.db.execute("PRAGMA journal_mode = WAL")
-        self.db.executescript(SCHEMA)
+        if not readonly:
+            self.db.execute("PRAGMA foreign_keys = ON")
+            self.db.execute("PRAGMA journal_mode = WAL")
+            self.db.executescript(SCHEMA)
         self.lock = threading.RLock()
 
     def close(self) -> None:
@@ -285,6 +302,30 @@ class Store:
         with self.lock:
             ms = [r["ms"] for r in self.db.execute("SELECT ms FROM region_pings ORDER BY at DESC LIMIT ?", (last,))]
         return statistics.median(ms) if len(ms) >= min_samples else None
+
+    def add_match_health(self, m: dict) -> int:
+        with self.lock, self.db:
+            return int(self.db.execute(
+                "INSERT INTO match_health(match_id, started_at, ended_at, playlist, result, offline, data)"
+                " VALUES (:match_id, :started_at, :ended_at, :playlist, :result, :offline, :data)",
+                {**m, "data": json.dumps(m["data"], ensure_ascii=False)}).lastrowid)
+
+    def set_match_health(self, health_id: int, data: dict) -> None:
+        with self.lock, self.db:
+            self.db.execute("UPDATE match_health SET data = ? WHERE id = ?",
+                            (json.dumps(data, ensure_ascii=False), health_id))
+
+    def match_health(self, limit: int = 50) -> list[dict]:
+        """Les dernières parties mesurées, de la plus ancienne à la plus récente, avec le compte et le score
+        quand la partie est dans l'historique. Vide si la base date d'avant le rapport de lag."""
+        q = ("SELECT h.*, m.score_my, m.score_opp, m.overtime FROM match_health h"
+             " LEFT JOIN matches m ON m.id = h.match_id ORDER BY h.started_at DESC LIMIT ?")
+        with self.lock:
+            try:
+                rows = self.db.execute(q, (limit,)).fetchall()
+            except sqlite3.OperationalError:  # base en lecture seule pas encore mise à jour par l'app
+                return []
+        return [{**dict(r), "data": json.loads(r["data"])} for r in reversed(rows)]
 
     # --- panneau de statistiques ---------------------------------------------------------------
 

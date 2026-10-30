@@ -11,6 +11,7 @@ from typing import Callable
 from .launchlog import LogEvent, normalize_primary_id
 from .ranks import RankTable, is_ranked, mu_to_mmr, playlist_key, playlist_name
 from .store import Store
+from .sysprobe import summarize
 
 QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
 REMOTE_SELF_DELAY_SEC = 6   # après la fin d'un match, délai avant de redemander son propre MMR
@@ -24,11 +25,8 @@ MAX_ROSTER_RETRIES = 2
 GOAL_SHOW_SEC = 6           # vitesse du but affichée en partie pendant ce délai
 UU_PER_SEC_MIN = 250        # au-delà, GoalSpeed est en unités Unreal/s (cm/s), pas en km/h
 MY_STATS = ("score", "goals", "assists", "saves", "shots", "demos")
-# Diagnostic de lag : la fin de partie ne signale que ce qui sort de l'ordinaire
-LAG_HITCHES = 3             # figeages du jeu dans une partie avant de les signaler…
-LAG_WORST_SEC = 0.4         # … ou un seul, s'il dure au moins ça
+# Rapport de lag : chaque partie garde ses figeages, coupures, ping et la charge du PC (voir lagreport)
 PING_SAMPLES = 5            # mesures nécessaires pour connaître ton ping habituel
-PING_EXTRA_MS = 15          # ping signalé s'il dépasse l'habituel de 15 ms et de moitié
 DISCONNECT_LATE_SEC = 30    # une coupure lue juste après la fin compte pour la partie qui vient de finir
 
 
@@ -42,11 +40,12 @@ def goal_kmh(speed) -> float | None:
 
 class Engine:
     def __init__(self, store: Store, ranks: RankTable, cfg: dict, remote=None,
-                 on_dirty: Callable[[], None] | None = None):
+                 on_dirty: Callable[[], None] | None = None, probe=None):
         self.store = store
         self.ranks = ranks
         self.cfg = cfg
         self.remote = remote
+        self.probe = probe  # sysprobe.Probe : mesures du PC et du réseau pendant les parties
         self.on_dirty = on_dirty or (lambda: None)
         # But marqué : on_goal(équipe du buteur, ton équipe, couleur de l'équipe ou None)
         self.on_goal: Callable[[int | None, int | None, str | None], object] = lambda *_: None
@@ -151,9 +150,9 @@ class Engine:
         m, lf = self.match, self.last_finished
         if m and not m.get("ended"):
             m["health"]["disconnects"] += 1
-        elif lf and time.time() - lf["ended_at"] < DISCONNECT_LATE_SEC:
+        elif lf and lf.get("health_id") and time.time() - lf["ended_at"] < DISCONNECT_LATE_SEC:
             lf["health"]["disconnects"] += 1
-            self._touch()
+            self.store.set_match_health(lf["health_id"], lf["health"])
 
     def _refresh_own_mmr(self) -> None:
         """En groupe, le log ne donne pas ton MMR : on le redemande dès la recherche."""
@@ -219,7 +218,7 @@ class Engine:
         with self.lock:
             m = self.match
             if self.phase == "match" and m and not m.get("ended") and "left_at" not in m:
-                m["health"]["hitches"].append(sec)
+                m["health"]["hitches"].append({"at": time.time(), "sec": sec})
 
     def _on_goal(self, data: dict) -> None:
         m = self.match
@@ -353,6 +352,8 @@ class Engine:
             "health": {"hitches": [], "disconnects": 0, "ping": ping},
         }
         self.phase = "match"
+        if self.probe is not None:
+            self.probe.begin()
         return self.match
 
     def _on_roster_changed(self) -> None:
@@ -451,6 +452,15 @@ class Engine:
                 self._remote_self_at = now + REMOTE_SELF_DELAY_SEC
                 self._remote_self_retried = False
 
+        # Bilan pour le rapport de lag, gardé même pour une partie coupée ou hors ligne
+        h = m["health"]
+        health = {**summarize(self.probe.end() if self.probe is not None else None, h["hitches"], m["started_at"]),
+                  "disconnects": h["disconnects"],
+                  "mm_ping": {k: h["ping"][k] for k in ("region", "ms", "usual")} if h["ping"] else None}
+        health_id = self.store.add_match_health({
+            "match_id": match_id, "started_at": m["started_at"], "ended_at": now, "playlist": pl, "result": result,
+            "offline": int(m["offline"]), "data": health})
+
         me = next((p for p in m["players"].values() if p["is_me"]), None)
         my_goals = [g["kmh"] for g in m.get("goals", []) if g["mine"] and g["kmh"] is not None]
         self.last_finished = {
@@ -462,7 +472,7 @@ class Engine:
             "mmr_before": m["mmr_before"], "estimate": est,
             "mmr_after": (m["mmr_before"] + est) if est is not None else None, "exact": False,
             "ended_at": now, "players": list(m["players"].values()), "my_team": mine,
-            "health": m["health"],  # le même objet : une coupure lue en retard s'y ajoute encore
+            "health": health, "health_id": health_id,  # une coupure lue en retard s'y ajoute encore
         }
         if self._ov_enabled("postgame"):
             self.phase = "postgame"
@@ -653,22 +663,6 @@ class Engine:
             return {"reason": "drop", "losses": None, "mmr_delta": d}
         return None
 
-    @staticmethod
-    def _lag(h: dict | None) -> dict | None:
-        """Alerte de fin de partie : côté PC (figeages), réseau (ping) et coupures, seulement si anormal."""
-        if not h:
-            return None
-        out = {}
-        hitches = h["hitches"]
-        if len(hitches) >= LAG_HITCHES or (hitches and max(hitches) >= LAG_WORST_SEC):
-            out["pc"] = {"count": len(hitches), "worst_ms": round(max(hitches) * 1000)}
-        p = h["ping"]
-        if p and p["usual"] is not None and p["ms"] - p["usual"] >= max(PING_EXTRA_MS, p["usual"] / 2):
-            out["net"] = {"region": p["region"], "ms": round(p["ms"]), "usual": round(p["usual"])}
-        if h["disconnects"]:
-            out["disconnects"] = h["disconnects"]
-        return out or None
-
     def _session_block(self, pl: int | None) -> dict:
         matches = self._derived_stats()["session"]
         counted = [m for m in matches if m["result"] in ("W", "L", "A")]
@@ -748,7 +742,6 @@ class Engine:
                     "rank_after": self._rank(lf["playlist"], after),
                     "me": lf.get("me"), "fastest_goal": lf.get("fastest_goal"),
                     "goal_record": lf.get("goal_record", False),
-                    "lag": self._lag(lf.get("health")),
                     "seconds_left": max(0, round(self.postgame_until - now)),
                 }
 

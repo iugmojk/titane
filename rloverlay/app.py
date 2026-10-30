@@ -10,6 +10,7 @@ import argparse
 import ctypes
 import json
 import os
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -25,6 +26,7 @@ from .bindings import BindingTracker
 from .engine import Engine
 from .export import write_export
 from .gamepad import Gamepads
+from .lagreport import write_report
 from .launchlog import LogTailer
 from .luma import LumaLink
 from .ranks import RankTable
@@ -33,6 +35,7 @@ from .statsapi import StatsApiClient
 from .store import Store
 from .settings import SettingsWindow
 from .stats import build_stats
+from .sysprobe import Probe
 from .webserver import StatsServer
 from .winutil import game_focused, key_down
 
@@ -146,7 +149,8 @@ class App:
 
         self.ddir = ddir
         self.remote = None
-        self.engine = Engine(self.store, self.ranks, self.cfg, remote=None)
+        self.probe = Probe()
+        self.engine = Engine(self.store, self.ranks, self.cfg, remote=None, probe=self.probe)
         self.engine.on_goal = LumaLink(self.cfg).on_goal
         self._make_remote(start=False)
 
@@ -184,6 +188,7 @@ class App:
     def start(self) -> None:
         if self.tailer:
             self.tailer.start()
+        self.probe.start()
         self.stats.start()
         self.stats_server.start()
         if self.remote:
@@ -232,6 +237,7 @@ class App:
                 session=self.engine.session_summary, on_reset_session=self.engine.reset_session,
                 on_open_stats=self.open_stats_web, dashboard=lambda: self._base,
                 on_export=lambda path: write_export(path, self.store, self.ranks),
+                on_report=lambda path: write_report(path, self.store, rl_config_dir(self.log_path)),
                 rank_icons=self.rank_icon_files, toggles=(self.act_hide, self.act_preview))
         self.settings_win.show()
         self.settings_win.raise_()
@@ -260,6 +266,7 @@ class App:
 
     def stop(self) -> None:
         self.stats.stop()
+        self.probe.stop()
         self.stats_server.stop()
         if self.tailer:
             self.tailer.stop()
@@ -360,13 +367,46 @@ class App:
             self._shown = False
 
 
+def rl_config_dir(log_path: Path | None) -> Path | None:
+    """Dossier Config du jeu, voisin du dossier Logs de Launch.log."""
+    return log_path.parent.parent / "Config" if log_path else None
+
+
+def report_cli(target: str) -> int:
+    """--report : écrit le rapport de lag sans lancer l'overlay ni rien modifier (base en lecture seule,
+    config lue sans config.load() qui la réécrit)."""
+    try:
+        saved = json.loads(config_mod.config_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        saved = {}
+    log = Path(saved["launch_log_path"]) if saved.get("launch_log_path") else config_mod.default_launch_log()
+    downloads = Path.home() / "Downloads"
+    path = Path(target) if target else (downloads if downloads.is_dir() else Path.home()) / \
+        f"{APP_NAME}-rapport-lag-{time.strftime('%Y-%m-%d')}.md"
+    try:
+        store = Store(config_mod.data_dir() / "history.db", readonly=True)
+    except sqlite3.Error as e:
+        print(f"Historique illisible ({e}) : lance RLOverlay au moins une fois.", file=sys.stderr)
+        return 1
+    try:
+        n = write_report(path, store, rl_config_dir(log))
+    finally:
+        store.close()
+    print(f"{n} partie{'s' if n > 1 else ''} -> {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rloverlay", description="Overlay perso pour Rocket League")
     ap.add_argument("--log", help="chemin de Launch.log (sinon détection automatique)")
     ap.add_argument("--port", type=int, help="port de l'API de stats (défaut : config, 49123)")
     ap.add_argument("--show-always", action="store_true", help="afficher même si le jeu n'est pas au premier plan")
     ap.add_argument("--settings", action="store_true", help="ouvrir la fenêtre de paramètres au démarrage")
+    ap.add_argument("--report", nargs="?", const="", metavar="CHEMIN",
+                    help="écrire le rapport de lag (Markdown, dans Téléchargements par défaut) et quitter")
     args = ap.parse_args(argv)
+    if args.report is not None:
+        return report_cli(args.report)
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-logging")
