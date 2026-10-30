@@ -122,6 +122,18 @@
   .match.dated { grid-template-columns: 104px 150px 34px 76px 1fr 70px; }
   .match:last-child { border-bottom: 0; }
   .match:hover { background: rgba(255,255,255,.03); }
+  .dm { border-bottom: 1px solid var(--line); }
+  .dm:last-child { border-bottom: 0; }
+  .dm .match { border-bottom: 0; grid-template-columns: 64px 120px 34px 76px 1fr 70px; }
+  .dm .match > span:first-child::before { content: "▸"; display: inline-block; width: 13px; color: var(--faint); }
+  .dm.open .match > span:first-child::before { content: "▾"; color: var(--accent); }
+  .dm.open > .match { background: rgba(124,156,255,.07); }
+  .dm-body { display: flex; flex-direction: column; gap: 8px; padding: 6px 4px 14px 17px; }
+  .day-cmp { margin-bottom: 14px; }
+  .day-cmp .board { max-width: 640px; }
+  .board tr.avg td { color: var(--muted); font-size: 12px; background: rgba(255,255,255,.025); }
+  .board tr.avg td.nm { font-weight: 500; }
+  #day-all { margin-left: auto; }
   .tile[data-match], .tile[data-day] { cursor: pointer; }
   .tile[data-match]:hover, .tile[data-day]:hover { border-color: rgba(124,156,255,.45); }
 
@@ -185,6 +197,8 @@
     main { padding: 16px; }
     .match { grid-template-columns: 44px 1fr 30px 64px 56px; }
     .match.dated { grid-template-columns: 74px 1fr 30px 64px 56px; }
+    .dm .match { grid-template-columns: 58px 1fr 30px 64px 56px; }
+    .dm-body { padding-left: 4px; }
     .match .mmr { display: none; }
     #sheet-body { padding: 14px 16px 18px; }
     .people .hits { grid-template-columns: 1fr; }
@@ -208,6 +222,8 @@
     <div id="heat"></div>
     <div class="tiles" id="streaks"></div>
   </section>
+  <section class="card" id="day-card"><header><h2 id="day-title">Journée</h2><span class="sub" id="day-sub"></span>
+    <button class="chip" id="day-all">Tout déplier</button></header><div id="day"></div></section>
   <div class="grid2">
     <section class="card"><header><h2>Habitudes</h2><span class="sub" id="pat-sub"></span></header><div class="tiles" id="patterns" style="margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))"></div></section>
     <section class="card"><header><h2>Par mode</h2><span class="sub" id="modes-sub"></span></header><div class="rows" id="mode-rows"></div></section>
@@ -215,7 +231,6 @@
   <section class="card"><header><h2>Tes stats par partie</h2><span class="sub" id="perf-sub"></span></header><div class="tiles" id="perf" style="margin-top:0"></div></section>
   <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub" id="people-sub"></span>
     <input type="search" id="psearch" placeholder="Chercher un joueur…" aria-label="Chercher un joueur"></header><div class="people" id="people"></div></section>
-  <section class="card"><header><h2 id="day-title">Journée</h2><span class="sub" id="day-sub"></span></header><div id="day"></div></section>
   <footer id="foot"></footer>
 </main>
 <dialog id="sheet" aria-label="Fiche détaillée">
@@ -231,7 +246,7 @@ const PERIODS = [[7, "7 j"], [30, "30 j"], [90, "90 j"], [0, "Tout"]];
 const DIVISION_STARTS = [0, 0.16, 0.43, 0.72], DIVISIONS = ["I", "II", "III", "IV"];
 const DAY = 86400;
 let S = null;                       // données reçues
-const ui = { mode: null, period: 30, day: null };
+const ui = { mode: null, period: 30, day: null, open: new Set() };  // open : parties dépliées du jour
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const keyOf = (date) => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -290,14 +305,18 @@ function renderFilters() {
   $("periods").innerHTML = PERIODS.map(([d, n]) => `<button data-period="${d}" class="${ui.period === d ? "on" : ""}">${n}</button>`).join("");
 }
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-mode],[data-period],[data-day],[data-player],[data-match]");
+  const b = e.target.closest("[data-mode],[data-period],[data-day],[data-player],[data-match],[data-expand]");
   if (!b) return;
+  if (b.dataset.expand !== undefined) { const id = Number(b.dataset.expand); ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); renderDay(); return; }
   if (b.dataset.player !== undefined) { openSheet("player", b.dataset.player); return; }
   if (b.dataset.match !== undefined) { openSheet("match", Number(b.dataset.match)); return; }
   if ($("sheet").open) $("sheet").close();
   if (b.dataset.mode !== undefined) { ui.mode = b.dataset.mode === "null" ? null : Number(b.dataset.mode); ui.day = null; }
   if (b.dataset.period !== undefined) ui.period = Number(b.dataset.period);
-  if (b.dataset.day !== undefined) { ui.day = b.dataset.day; renderHeat(); renderDay(); $("day").scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+  if (b.dataset.day !== undefined) {
+    if (ui.day !== b.dataset.day) ui.open.clear();
+    ui.day = b.dataset.day; renderHeat(); renderDay(); $("day-card").scrollIntoView({ behavior: "smooth", block: "nearest" }); return;
+  }
   render();
 });
 
@@ -578,7 +597,8 @@ function matchRow(m, opts = {}) {
   const score = m.my != null ? `<span class="num">${m.my} – ${m.opp}</span>${m.ot ? ' <span class="faint">prol.</span>' : ""}` : "—";
   const res = m.res === "A" ? "Ab." : m.res === "W" ? "V" : m.res === "L" ? "D" : "—";
   const mine = m.g != null ? `${plural(m.g, "but", "buts")} · ${plural(m.as || 0, "passe", "passes")} · ${plural(m.sv || 0, "arrêt", "arrêts")} · ${plural(m.sh || 0, "tir", "tirs")}${m.fg != null ? ` · but à ${fmt(m.fg)} km/h` : ""}` : "";
-  return `<button class="match${opts.dated ? " dated" : ""}" data-match="${m.id}" title="${esc(mine)}">
+  // expand : la ligne déplie la feuille de match sur place au lieu d'ouvrir la fiche
+  return `<button class="match${opts.dated ? " dated" : ""}" ${opts.expand ? "data-expand" : "data-match"}="${m.id}" title="${esc(mine)}">
     <span class="num muted">${opts.dated ? `${dayLabel(m.d)} · ${hhmm(m.at)}` : hhmm(m.at)}</span>
     <span>${esc(md ? md.name : "Mode inconnu")}${opts.tag ? ` <span class="faint">· ${opts.tag}</span>` : ""}</span>
     <span class="res ${m.res || ""}">${res}</span><span>${score}</span>
@@ -657,16 +677,34 @@ function playerSheet(id) {
     <div class="sh-sec"><h4>Parties en commun${seen.length > 30 ? ` · les 30 dernières sur ${seen.length}` : ""}</h4>${list}</div>`;
 }
 
-function matchSheet(id) {
-  const m = MATCHES.get(id);
-  if (!m) return `<div class="empty">Partie introuvable.</div>`;
-  const md = modeById(m.pl), D = Math.max(1, m.at - (m.start || m.at));
+/* Tes moyennes par partie (score, buts…) sur une liste de parties ; null quand aucune n'a tes stats */
+function myAvg(ms) {
+  const with_ = ms.filter((m) => m.g != null);
+  return Object.fromEntries(STAT_COLS.map(([k]) => [k, avgOf(with_.map((m) => m[k]))]));
+}
+/* Tes moyennes du jour de la partie et en général, dans le mode filtré (ou tous modes si la partie n'y est pas) */
+function myRefs(m) {
+  const scope = inMode(m) ? inMode : () => true, md = ui.mode != null && inMode(m) && modeById(ui.mode);
+  const day = S.matches.filter((x) => x.d === m.d && scope(x));
+  return { day: myAvg(day), dayN: day.length, gen: myAvg(S.matches.filter(scope)), genLbl: md ? md.name : "tous modes" };
+}
+
+/* Tableaux des deux équipes. Sous ton équipe : tes moyennes du jour et générales ; ta ligne est colorée
+   selon ta moyenne générale. */
+function matchBoards(m, refs = myRefs(m)) {
   const me = [null, S.account ? S.account.name : "Toi", 1, m.sc, m.g, m.as, m.sv, m.sh, m.dm, m.before];
   const ps = m.ps || [], us = [me, ...ps.filter((r) => r[2] === 1)], them = ps.filter((r) => r[2] === 0), odd = ps.filter((r) => r[2] == null);
   // MVP : meilleur score de l'équipe gagnante
   const winners = m.res === "W" ? us : m.res ? them : [];
   const mvp = winners.filter((r) => r[3] != null).reduce((a, r) => (!a || r[3] > a[3] ? r : a), null);
-  const board = (title, rows, cls) => rows.length ? `<div class="board-wrap"><table class="board"><thead><tr><th class="${cls}">${title}</th><th>Score</th>
+  const cell = (r, i) => {
+    const ref = r === me && r[i] != null ? refs.gen[STAT_COLS[i - 3][0]] : null;
+    return `<td class="${ref == null ? "" : r[i] > ref ? "up" : r[i] < ref ? "down" : ""}">${r[i] ?? "—"}</td>`;
+  };
+  const avgRow = (lbl, a) => `<tr class="avg"><td class="nm">${lbl}</td>${STAT_COLS.map(([k, , , f]) => `<td>${f(a[k])}</td>`).join("")}<td></td></tr>`;
+  const foot = m.g == null ? "" : avgRow(`ta moyenne du jour <span class="faint">· ${plural(refs.dayN, "partie", "parties")}</span>`, refs.day)
+    + avgRow(`ta moyenne générale <span class="faint">· ${esc(refs.genLbl)}</span>`, refs.gen);
+  const board = (title, rows, cls, extra = "") => rows.length ? `<div class="board-wrap"><table class="board"><thead><tr><th class="${cls}">${title}</th><th>Score</th>
       <th title="Buts">B</th><th title="Passes décisives">P</th><th title="Arrêts">A</th><th title="Tirs">T</th><th title="Démolitions">D</th><th>MMR</th></tr></thead>
     <tbody>${rows.map((r) => {
       const p = r[0] ? PEOPLE.get(r[0]) : null, n = p ? p.seen.length : 0;
@@ -674,8 +712,16 @@ function matchSheet(id) {
         : p ? `<button class="link" data-player="${esc(r[0])}">${platTag(p, "pf")}${esc(r[1])}</button>${n > 1 ? ` <span class="faint num" title="parties en commun">${n}×</span>` : ""}`
         : `${esc(r[1])} <span class="faint">bot</span>`;
       return `<tr class="${r === me ? "me" : ""}"><td class="nm">${name}${r === mvp ? '<span class="mvp">MVP</span>' : ""}</td>
-        ${[3, 4, 5, 6, 7, 8].map((i) => `<td>${r[i] ?? "—"}</td>`).join("")}<td class="muted">${fmt(r[9])}</td></tr>`;
-    }).join("")}</tbody></table></div>` : "";
+        ${[3, 4, 5, 6, 7, 8].map((i) => cell(r, i)).join("")}<td class="muted">${fmt(r[9])}</td></tr>`;
+    }).join("")}${extra}</tbody></table></div>` : "";
+  if (!ps.length && m.g == null) return `<div class="empty">Pas de feuille de match enregistrée pour cette partie.</div>`;
+  return board(`Ton équipe · ${m.my ?? "?"}`, us, "us", foot) + board(`Adversaires · ${m.opp ?? "?"}`, them, "them") + board("Camp inconnu", odd, "");
+}
+
+function matchSheet(id) {
+  const m = MATCHES.get(id);
+  if (!m) return `<div class="empty">Partie introuvable.</div>`;
+  const md = modeById(m.pl), D = Math.max(1, m.at - (m.start || m.at));
 
   let a = 0, b = 0;
   const gl = (m.gl || []).map((g) => { if (g[2] === 1) a++; else if (g[2] === 0) b++; return { g, score: g[2] == null ? "?" : `${a}–${b}` }; });
@@ -694,8 +740,7 @@ function matchSheet(id) {
         <div class="muted">${esc(md ? md.name : "Mode inconnu")} · ${longDay(m.d)} · ${hhmm(m.start || m.at)} → ${hhmm(m.at)} (${duration(D)})</div></div>
       ${m.before != null ? `<div class="side"><div class="eyebrow">MMR</div><div class="num">${fmt(m.before)} → ${m.exact ? "" : "≈"}${fmt(m.after)}
         <b class="${dl > 0 ? "up" : dl < 0 ? "down" : ""}">${dl == null ? "" : (m.exact ? "" : "≈") + sign(dl)}</b></div></div>` : ""}</div>
-    ${ps.length || m.g != null ? `<div class="sh-sec"><h4>Feuille de match</h4>${board(`Ton équipe · ${m.my ?? "?"}`, us, "us")}${board(`Adversaires · ${m.opp ?? "?"}`, them, "them")}${board("Camp inconnu", odd, "")}</div>`
-      : `<div class="empty">Pas de feuille de match enregistrée pour cette partie.</div>`}
+    <div class="sh-sec"><h4>Feuille de match</h4>${matchBoards(m)}</div>
     ${goals}
     <div class="chips">${shares}${m.arena ? `<span class="chip">arène <b>${esc(m.arena)}</b></span>` : ""}<button class="chip" data-day="${m.d}">voir la journée ›</button></div>`;
 }
@@ -709,9 +754,41 @@ function renderDay() {
   const w = day.filter((m) => m.res === "W").length, l = day.filter(isLoss).length;
   const dsum = day.reduce((t, m) => t + (m.ranked && m.before != null && m.after != null ? m.after - m.before : 0), 0);
   $("day-title").textContent = longDay(ui.day);
-  $("day-sub").innerHTML = `${plural(day.length, "partie", "parties")} · <span class="w">${w}V</span> <span class="l">${l}D</span>${dsum ? ` · <span class="${dsum > 0 ? "up" : "down"}">${sign(dsum)} MMR classé</span>` : ""} · clique une partie pour sa feuille de match`;
-  $("day").innerHTML = day.slice().reverse().map((m) => matchRow(m)).join("");
+  const time = day.reduce((t, m) => t + Math.max(0, m.at - (m.start || m.at)), 0);
+  $("day-sub").innerHTML = `${plural(day.length, "partie", "parties")} · <span class="w">${w}V</span> <span class="l">${l}D</span>${dsum ? ` · <span class="${dsum > 0 ? "up" : "down"}">${sign(dsum)} MMR classé</span>` : ""} · ${duration(time)} de jeu · clique une partie pour la feuille de match`;
+  const refs = myRefs(day[0]);
+  $("day-all").textContent = day.every((m) => ui.open.has(m.id)) ? "Tout replier" : "Tout déplier";
+  $("day").innerHTML = dayCompare(day, ms, refs.genLbl) + day.slice().reverse().map((m) => {
+    const open = ui.open.has(m.id);
+    return `<div class="dm${open ? " open" : ""}">${matchRow(m, { expand: true })}${open ? `<div class="dm-body">${matchBoards(m, refs)}
+      <div class="chips"><button class="chip" data-match="${m.id}">buts, arène et détail ›</button></div></div>` : ""}</div>`;
+  }).join("");
 }
+/* Tes moyennes du jour face à tes moyennes générales (même filtre de mode) */
+function dayCompare(day, gen, genLbl) {
+  const A = myAvg(day), G = myAvg(gen), withStats = (ms) => ms.filter((m) => m.g != null);
+  if (!withStats(day).length) return "";
+  const conv = (ms) => { const g = ms.reduce((t, m) => t + (m.g || 0), 0), sh = ms.reduce((t, m) => t + (m.sh || 0), 0); return sh ? g / sh * 100 : null; };
+  const pct = (n) => n == null ? "—" : `${Math.round(n)} %`;
+  const gap = (a, b, f, unit = "") => {
+    if (a == null || b == null) return "<td></td>";
+    const d = a - b, txt = f === one ? (d > 0 ? "+" : d < 0 ? "−" : "±") + one(Math.abs(d)) : sign(d);
+    return `<td class="${d > 0.05 ? "up" : d < -0.05 ? "down" : "muted"}">${txt}${unit}</td>`;
+  };
+  const rows = [...STAT_COLS.map(([k, , lbl, f]) => [lbl, A[k], G[k], f, ""]),
+    ["Tirs transformés", conv(withStats(day)), conv(withStats(gen)), pct, " pts"],
+    ["Victoires", rate(tally(day)), rate(tally(gen)), pct, " pts"]];
+  return `<div class="sh-sec day-cmp"><h4>Tes moyennes ce jour-là</h4><div class="board-wrap"><table class="board">
+    <thead><tr><th></th><th>Ce jour · ${plural(day.length, "partie", "parties")}</th><th>En général · ${esc(genLbl)}</th><th>Écart</th></tr></thead>
+    <tbody>${rows.map(([lbl, a, b, f, unit]) => `<tr><td class="lbl">${lbl}</td><td>${f(a)}</td><td class="muted">${f(b)}</td>${gap(a, b, f === pct ? Math.round : f, unit)}</tr>`).join("")}</tbody>
+  </table></div></div>`;
+}
+$("day-all").onclick = () => {
+  const day = S.matches.filter((m) => inMode(m) && m.d === ui.day);
+  const all = day.every((m) => ui.open.has(m.id));
+  day.forEach((m) => all ? ui.open.delete(m.id) : ui.open.add(m.id));
+  renderDay();
+};
 
 function render() {
   if (!S) return;
