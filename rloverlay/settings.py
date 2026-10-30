@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPixmap,
                            QShortcut)
 from PySide6.QtWidgets import (
@@ -1418,8 +1418,8 @@ class SettingsWindow(QWidget):
             self.g_log.setText(path)
 
     def _export(self) -> None:
-        docs = Path.home() / "Documents"
-        start = (docs if docs.is_dir() else Path.home()) / f"{APP_NAME}-export-{time.strftime('%Y-%m-%d')}.json"
+        folder = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or Path.home())
+        start = (folder if folder.is_dir() else Path.home()) / f"{APP_NAME}-export-{time.strftime('%Y-%m-%d')}.json"
         path, _ = QFileDialog.getSaveFileName(self, "Exporter toutes les données", str(start), "JSON (*.json)")
         if not path:
             return
