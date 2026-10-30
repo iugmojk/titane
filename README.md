@@ -17,7 +17,7 @@ touche ou un bouton de manette, historique.
 
 1. Rocket League en **Fenêtré sans bordure** (le plein écran exclusif cache les overlays).
 2. Double-clic sur `run.bat`. Le logo apparaît dans la zone de notification Windows.
-3. **Double-clic sur l'icône** (ou clic droit → Paramètres…) pour ouvrir les paramètres.
+3. **Double-clic sur l'icône** (ou clic droit → Dashboard) pour ouvrir le dashboard.
    `run.bat --settings` les ouvre directement.
 4. Clic droit sur l'icône → **Statistiques…** : tout l'historique local, par mode et par période
    (courbe de MMR avec les seuils de rang, peak, jours joués façon GitHub, séries, habitudes,

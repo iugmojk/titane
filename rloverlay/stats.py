@@ -20,12 +20,17 @@ def _day(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
+def _round(v: float | None, nd: int | None = None) -> float | None:
+    return None if v is None else round(v, nd)
+
+
 def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
     out = {"account": account, "generated_at": time.time(), "today": _day(time.time()),
            "modes": [], "matches": [], "points": {}, "players": {"mates": [], "opponents": []}}
     if not account:
         return out
     matches, points = store.stats_rows(account["id"])
+    sheets, goals, player_mmr = store.match_sheets(account["id"])
 
     modes: dict[int, dict] = {}
 
@@ -55,7 +60,15 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
             "exact": bool(m["mmr_exact"]),
             # Tes stats de la partie ; fg (but le plus rapide) seulement pour les parties récentes
             "sc": m["score"], "g": m["goals"], "as": m["assists"], "sv": m["saves"], "sh": m["shots"],
-            "dm": m["demos"], "fg": m["fastest"],
+            "dm": m["demos"], "fg": m["fastest"], "id": m["id"], "arena": m["arena"],
+            # Feuille de match, sans toi : [id, nom, coéquipier (None si camp inconnu), score, buts,
+            # passes, arrêts, tirs, démos, MMR]
+            "ps": [[p["player_id"], p["name"], p["mate"], p["score"], p["goals"], p["assists"],
+                    p["saves"], p["shots"], p["demos"], _round(p["mmr"])] for p in sheets.get(m["id"], [])],
+            # Buts : [secondes depuis le début, par toi, ton équipe, km/h]
+            "gl": [[round(g["at"] - g["started_at"]), 1 if g["mine"] else 0,
+                    None if g["team"] is None or g["my_team"] is None else int(g["team"] == g["my_team"]),
+                    _round(g["speed_kmh"], 1)] for g in goals.get(m["id"], [])],
         })
 
     for p in points:
@@ -76,4 +89,6 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
     # Un mode sans partie enregistrée (seulement des relevés de recherche) n'a rien à montrer
     out["modes"] = sorted((e for e in modes.values() if e["games"]), key=lambda e: (-e["games"], e["id"]))
     out["players"] = store.frequent_players(account["id"])
+    out["player_mmr"] = {pid: {pl: {**e, "mmr": round(e["mmr"])} for pl, e in pls.items()}
+                         for pid, pls in player_mmr.items()}
     return out

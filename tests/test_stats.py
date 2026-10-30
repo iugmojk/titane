@@ -10,12 +10,12 @@ from rloverlay.store import Store
 ME = "epic:me"
 
 
-def match(store, at, pl=11, result="W", before=1100, after=1109, exact=1, players=()):
+def match(store, at, pl=11, result="W", before=1100, after=1109, exact=1, players=(), goals=()):
     return store.save_match({
         "guid": f"g{at}", "account_id": ME, "playlist": pl, "ranked": int(pl in (10, 11, 13)),
         "started_at": at - 300, "ended_at": at, "my_team": 0, "score_my": 3, "score_opp": 1, "overtime": 0,
         "result": result, "mmr_before": before, "mmr_after": after, "mmr_exact": exact, "arena": None,
-    }, [{"id": ME, "name": "Moi", "team": 0, "is_me": True}, *players])
+    }, [{"id": ME, "name": "Moi", "team": 0, "is_me": True}, *players], goals)
 
 
 class TestStats(unittest.TestCase):
@@ -83,6 +83,22 @@ class TestStats(unittest.TestCase):
         self.assertEqual(p["mates"], [{"name": "Nouveau", "platform": "psn", "games": 2, "wins": 1,
                                        "last_at": self.t + 400}])
         self.assertEqual(p["opponents"], [])  # croisé une seule fois
+
+    def test_match_sheet_lists_other_players_goals_and_known_mmr(self):
+        mate = {"id": "psn:1", "name": "Pote", "team": 0, "score": 320, "goals": 1, "assists": 2, "saves": 0,
+                "shots": 3, "demos": 1, "mmr": 1102.4}
+        bot = {"id": None, "name": "Bot", "team": 1, "score": 90}
+        match(self.store, self.t, players=[bot, mate],
+              goals=[{"team": 0, "mine": True, "kmh": 98.26, "at": self.t - 250},
+                     {"team": 1, "mine": False, "kmh": None, "at": self.t - 100}])
+        self.store.save_player_mmr({"psn:1": {"2v2": {"mmr": 1130.6, "tier": "Champion II"}}}, at=self.t - 400 * 86400)
+        s = self.build()
+        m = s["matches"][0]
+        self.assertEqual(m["ps"], [["psn:1", "Pote", 1, 320, 1, 2, 0, 3, 1, 1102],
+                                   [None, "Bot", 0, 90, None, None, None, None, None, None]])
+        self.assertEqual(m["gl"], [[50, 1, 1, 98.3], [200, 0, 0, None]])
+        # Même ancien, le dernier MMR connu d'un joueur reste affiché dans sa fiche
+        self.assertEqual(s["player_mmr"]["psn:1"]["2v2"]["mmr"], 1131)
 
     def test_no_account(self):
         self.assertEqual(build_stats(self.store, RankTable(), None)["matches"], [])

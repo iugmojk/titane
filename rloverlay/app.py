@@ -271,7 +271,7 @@ class App:
         self.tray = QSystemTrayIcon(make_icon())
         self.tray.setToolTip(f"{APP_NAME} {__version__}")
         menu = QMenu()
-        act_settings = QAction("Paramètres…")
+        act_settings = QAction("Dashboard")
         act_settings.triggered.connect(self.open_settings)
         menu.addAction(act_settings)
         act_stats = QAction("Statistiques…")

@@ -112,11 +112,13 @@ class Store:
         ids = [p for p in dict.fromkeys(player_ids) if p]
         if not ids:
             return {}
-        marks = ",".join("?" * len(ids))
+        rows = []
         with self.lock:
-            rows = self.db.execute(
-                f"SELECT * FROM player_mmr_cache WHERE player_id IN ({marks}) AND at >= ?",
-                (*ids, time.time() - max_age_sec)).fetchall()
+            for i in range(0, len(ids), 500):  # SQLite limite le nombre de paramètres par requête
+                chunk = ids[i:i + 500]
+                rows += self.db.execute(
+                    f"SELECT * FROM player_mmr_cache WHERE player_id IN ({','.join('?' * len(chunk))}) AND at >= ?",
+                    (*chunk, time.time() - max_age_sec)).fetchall()
         out: dict[str, dict] = {}
         for r in rows:
             entry = {"mmr": r["mmr"], "at": r["at"]}
@@ -291,7 +293,7 @@ class Store:
         with self.lock:
             matches = self.db.execute(
                 "SELECT m.id, m.playlist, m.ranked, m.started_at, m.ended_at, m.result, m.score_my, m.score_opp,"
-                " m.overtime, m.mmr_before, m.mmr_after, m.mmr_exact,"
+                " m.overtime, m.mmr_before, m.mmr_after, m.mmr_exact, m.arena,"
                 " me.score, me.goals, me.assists, me.saves, me.shots, me.demos,"
                 " (SELECT MAX(g.speed_kmh) FROM match_goals g WHERE g.match_id = m.id AND g.mine = 1) AS fastest"
                 " FROM matches m LEFT JOIN match_players me ON me.match_id = m.id AND me.is_me = 1"
@@ -301,6 +303,28 @@ class Store:
                 "SELECT playlist, mmr, source, at FROM mmr_snapshots WHERE account_id = ? ORDER BY at, id",
                 (acc_id,)).fetchall()
         return [dict(r) for r in matches], [dict(r) for r in points]
+
+    def match_sheets(self, acc_id: str) -> tuple[dict[int, list[dict]], dict[int, list[dict]], dict[str, dict]]:
+        """Feuilles de match du compte : autres joueurs et buts par partie, MMR connus de ces joueurs."""
+        with self.lock:
+            players = self.db.execute(
+                "SELECT mp.match_id, mp.player_id, mp.name, (mp.team = m.my_team) AS mate, mp.score, mp.goals,"
+                " mp.assists, mp.saves, mp.shots, mp.demos, mp.mmr"
+                " FROM match_players mp JOIN matches m ON m.id = mp.match_id"
+                " WHERE m.account_id = ? AND m.ended_at IS NOT NULL AND mp.is_me = 0"
+                " ORDER BY mp.match_id, mate DESC, mp.score DESC", (acc_id,)).fetchall()
+            goals = self.db.execute(
+                "SELECT g.match_id, g.team, g.mine, g.speed_kmh, g.at, m.my_team, m.started_at"
+                " FROM match_goals g JOIN matches m ON m.id = g.match_id"
+                " WHERE m.account_id = ? AND m.ended_at IS NOT NULL ORDER BY g.match_id, g.at", (acc_id,)).fetchall()
+        by_p: dict[int, list[dict]] = {}
+        for r in players:
+            by_p.setdefault(r["match_id"], []).append(dict(r))
+        by_g: dict[int, list[dict]] = {}
+        for r in goals:
+            by_g.setdefault(r["match_id"], []).append(dict(r))
+        ids = [r["player_id"] for r in players if r["player_id"]]
+        return by_p, by_g, self.cached_player_mmr(ids, max_age_sec=time.time())
 
     def export_rows(self) -> dict[str, list[dict]]:
         """Toutes les tables de l'historique, tous comptes, dans l'ordre chronologique (pour l'export)."""
