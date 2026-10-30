@@ -302,6 +302,19 @@ class Store:
                 (acc_id,)).fetchall()
         return [dict(r) for r in matches], [dict(r) for r in points]
 
+    def export_rows(self) -> dict[str, list[dict]]:
+        """Toutes les tables de l'historique, tous comptes, dans l'ordre chronologique (pour l'export)."""
+        queries = {
+            "accounts": "SELECT * FROM accounts ORDER BY last_seen",
+            "matches": "SELECT * FROM matches ORDER BY started_at, id",
+            "players": "SELECT * FROM match_players ORDER BY match_id, team, is_me DESC, score DESC",
+            "goals": "SELECT * FROM match_goals ORDER BY match_id, at",
+            "snapshots": "SELECT * FROM mmr_snapshots ORDER BY at, id",
+            "pings": "SELECT * FROM region_pings ORDER BY at",
+        }
+        with self.lock:
+            return {k: [dict(r) for r in self.db.execute(q)] for k, q in queries.items()}
+
     def frequent_players(self, acc_id: str, limit: int = 8, min_games: int = 2) -> dict[str, list[dict]]:
         """Coéquipiers et adversaires les plus croisés, avec ton bilan (les abandons comptent en défaite)."""
         q = ("SELECT mp.player_id AS pid, (mp.team = m.my_team) AS mate, COUNT(*) AS games,"

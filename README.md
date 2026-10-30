@@ -46,12 +46,17 @@ La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres 
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma) |
+| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données** |
 
 **Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
 action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
 quand c'est ton équipe, ventilateurs et GPU prennent sa couleur 2 secondes, puis la scène reprend.
 L'envoi part en arrière-plan ; Luma fermé ou sans scène ne gêne rien. Rien n'est envoyé au jeu.
+
+**Export pour une IA.** Avancé → « Exporter toutes les données… » écrit un seul fichier JSON : résumé par mode,
+chaque partie (score, durée, MMR avant / après, rang, tes stats, pseudos et stats des autres joueurs, buts avec leur
+vitesse), l'historique du MMR et les pings, avec des notes qui expliquent chaque champ. Ni réglages, ni clés API,
+ni identifiants de plateforme des autres joueurs.
 
 **Tes stats de match.** L'écran de fin affiche tes buts, passes, arrêts, tirs, démolitions et ton score, plus
 ton but le plus rapide (le bandeau compact résume en G/A, buts + passes, et arrêts). Le panneau de statistiques en tire des moyennes par partie (en victoire et en défaite),

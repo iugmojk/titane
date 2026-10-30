@@ -23,6 +23,7 @@ from . import APP_NAME, __version__
 from . import config as config_mod
 from .bindings import BindingTracker
 from .engine import Engine
+from .export import write_export
 from .gamepad import Gamepads
 from .launchlog import LogTailer
 from .luma import LumaLink
@@ -230,6 +231,7 @@ class App:
                 account=lambda: self.engine.account, icon=make_icon(),
                 session=self.engine.session_summary, on_reset_session=self.engine.reset_session,
                 on_open_stats=self.open_stats_web, dashboard=lambda: self._base,
+                on_export=lambda path: write_export(path, self.store, self.ranks),
                 rank_icons=self.rank_icon_files, toggles=(self.act_hide, self.act_preview))
         self.settings_win.show()
         self.settings_win.raise_()

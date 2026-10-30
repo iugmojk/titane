@@ -602,7 +602,7 @@ class SettingsWindow(QWidget):
                  pad_poll: Callable[[], set], pad_count: Callable[[], int],
                  account: Callable[[], dict | None], icon=None,
                  session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None,
-                 on_open_stats: Callable[[], None] | None = None,
+                 on_open_stats: Callable[[], None] | None = None, on_export: Callable[[Path], int] | None = None,
                  dashboard: Callable[[], dict | None] | None = None, rank_icons: dict[str, Path] | None = None,
                  toggles: tuple[QAction, ...] = ()):
         super().__init__()
@@ -611,6 +611,7 @@ class SettingsWindow(QWidget):
         self.pad_poll, self.pad_count, self.account = pad_poll, pad_count, account
         self.session, self.on_reset_session = session, on_reset_session
         self.on_open_stats = on_open_stats
+        self.on_export = on_export          # (chemin) -> nombre de parties exportées
         self.dashboard = dashboard          # () -> dernier état de l'overlay (Engine.view), ou None sans le jeu
         self.rank_icons = rank_icons or {}  # tier -> logo de rang fourni par l'utilisateur
         self.toggles = toggles              # actions cochables du menu de l'icône (masquer, toujours afficher)
@@ -1323,7 +1324,15 @@ class SettingsWindow(QWidget):
         data.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_mod.data_dir()))))
         data_row = QHBoxLayout()
         data_row.addWidget(data)
+        if self.on_export is not None:
+            export = QPushButton("Exporter toutes les données…")
+            export.setToolTip("Un fichier JSON avec tout l'historique, à donner à une IA pour avoir son avis")
+            export.clicked.connect(self._export)
+            data_row.addWidget(export)
         data_row.addStretch(1)
+        self.export_result = label("Exporter : toutes tes parties (score, stats, joueurs, buts), l'évolution du "
+                                   "MMR et les pings dans un seul fichier JSON qui s'explique lui-même, prêt à "
+                                   "donner à une IA. Ni réglages ni clés API.", "hint")
         note = label("Le port doit correspondre à « Port » dans TAStatsAPI.ini (49123 par défaut). Le port et le "
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
         luma_note = label("Demande que Luma tourne avec une scène appliquée. Rien n'est envoyé au jeu.",
@@ -1366,7 +1375,8 @@ class SettingsWindow(QWidget):
                            card(label("Pause conseillée", "h2"), self.g_tilt, tilt_fields, tilt_note),
                            card(label("Affichage", "h2"), self.g_focus, display),
                            card(label("Connexion au jeu", "h2"), game, note),
-                           card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note), card(data_row))
+                           card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note),
+                           card(label("Données", "h2"), data_row, self.export_result))
 
     # --- actions -------------------------------------------------------------------------------
 
@@ -1406,6 +1416,22 @@ class SettingsWindow(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "Launch.log de Rocket League", start, "Log (*.log)")
         if path:
             self.g_log.setText(path)
+
+    def _export(self) -> None:
+        docs = Path.home() / "Documents"
+        start = (docs if docs.is_dir() else Path.home()) / f"{APP_NAME}-export-{time.strftime('%Y-%m-%d')}.json"
+        path, _ = QFileDialog.getSaveFileName(self, "Exporter toutes les données", str(start), "JSON (*.json)")
+        if not path:
+            return
+        try:
+            n = self.on_export(Path(path))
+        except Exception as e:  # disque plein, dossier protégé…
+            self.export_result.setText(f"Export impossible : {e}")
+            set_tone(self.export_result, "err")
+            return
+        self.export_result.setText(f"{n} partie{'s' if n > 1 else ''} exportée{'s' if n > 1 else ''} dans "
+                                   f"{Path(path).name} ✓")
+        set_tone(self.export_result, "ok")
 
     def _test_remote(self) -> None:
         from .remote_mmr import fetch_players
