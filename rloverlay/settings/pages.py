@@ -340,6 +340,16 @@ class SettingsPages:
         autostart_note = label("Un petit veilleur démarre avec Windows et lance l'app à l'ouverture du jeu ; il ne "
                                "la ferme jamais. Il lit seulement la liste des processus, comme le Gestionnaire "
                                "des tâches : rien n'est ouvert ni injecté dans le jeu.", "hint")
+        with_game = self.cfg.get("with_game") or {}
+        self.g_with_spotify = QCheckBox("Ouvrir aussi Spotify, agrandi sur le 2e écran")
+        self.g_with_spotify.setChecked(bool(with_game.get("spotify", False)))
+        self.g_with_luma = QCheckBox("Ouvrir aussi Luma")
+        self.g_with_luma.setChecked(bool(with_game.get("luma", False)))
+        for box in (self.g_with_spotify, self.g_with_luma):
+            self.g_autostart.toggled.connect(box.setEnabled)
+            box.setEnabled(self.g_autostart.isChecked())
+        with_game_note = label("À chaque lancement du jeu, même si RLOverlay est déjà ouvert. Avec un seul écran, "
+                               "Spotify s'ouvre sans être déplacé. Luma s'ouvre là où tu l'as laissé.", "hint")
         self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
         self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
         tilt = self.cfg.get("tilt") or {}
@@ -376,7 +386,8 @@ class SettingsPages:
         return scroll_page(card(label("Session", "h2"), self.g_casual,
                                 label("Décoche pour ne compter que les matchs classés.", "hint")),
                            card(label("Pause conseillée", "h2"), self.g_tilt, tilt_fields, tilt_note),
-                           card(label("Démarrage", "h2"), self.g_autostart, autostart_note),
+                           card(label("Démarrage", "h2"), self.g_autostart, autostart_note,
+                                self.g_with_spotify, self.g_with_luma, with_game_note),
                            card(label("Affichage", "h2"), self.g_focus, display),
                            card(label("Connexion au jeu", "h2"), game, note),
                            card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note),

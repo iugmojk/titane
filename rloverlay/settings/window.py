@@ -287,6 +287,8 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
         cfg.setdefault("tracker_mmr", {}).update(enabled=self.tr_enabled.isChecked(),
                                                  api_key=self.tr_key.text().strip())
         cfg.setdefault("luma", {})["goal_flash"] = self.g_luma.isChecked()
+        cfg.setdefault("with_game", {}).update(spotify=self.g_with_spotify.isChecked(),
+                                               luma=self.g_with_luma.isChecked())
         cfg.setdefault("tilt", {}).update(enabled=self.g_tilt.isChecked(), losses=self.g_tilt_losses.value(),
                                           mmr_drop=self.g_tilt_drop.value())
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),

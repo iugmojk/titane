@@ -1,18 +1,22 @@
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from rloverlay import autostart
+from rloverlay import autostart, companions
 from rloverlay.winutil import GAME_EXE, IS_WINDOWS
 
 
-def run(states, app_running=False, enabled=None):
+def run(states, app_running=False, enabled=None, extras=None):
     """Joue le veilleur sur une suite d'états du jeu (True = lancé) ; renvoie le nombre de lancements."""
     seq = iter(states)
     launched = []
     flags = iter(enabled or [True] * len(states))
     autostart.watch_loop(lambda: {GAME_EXE} if next(seq) else {"explorer.exe"}, lambda: app_running,
-                         lambda: launched.append(1), lambda: next(flags), sleep=lambda s: None, rounds=len(states))
+                         lambda: launched.append(1), lambda: next(flags), sleep=lambda s: None, rounds=len(states),
+                         on_game_start=(lambda: extras.append(1)) if extras is not None else (lambda: None))
     return len(launched)
 
 
@@ -31,6 +35,58 @@ class TestWatchLoop(unittest.TestCase):
 
     def test_stops_when_the_option_is_unchecked(self):
         self.assertEqual(run([False, True], enabled=[True, False]), 0)
+
+    def test_companions_open_at_each_game_start_even_if_the_app_is_open(self):
+        extras = []
+        run([False, True, True, False, True], app_running=True, extras=extras)
+        self.assertEqual(len(extras), 2)
+
+
+class TestCompanions(unittest.TestCase):
+    def test_settings_read_without_rewriting_the_config(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"RLOVERLAY_HOME": d}):
+            self.assertEqual(companions.settings(), {"spotify": False, "luma": False})
+            path = Path(d) / "config.json"
+            path.write_text(json.dumps({"with_game": {"spotify": True}}), encoding="utf-8")
+            self.assertEqual(companions.settings(), {"spotify": True, "luma": False})
+            path.write_text("{abîmé", encoding="utf-8")
+            self.assertEqual(companions.settings(), {"spotify": False, "luma": False})
+            self.assertTrue(path.exists())  # la config illisible reste à sa place
+
+    def test_opens_only_what_is_checked(self):
+        with mock.patch.object(companions, "open_luma") as luma, \
+                mock.patch.object(companions, "open_spotify") as spotify:
+            companions.open_all({"spotify": False, "luma": True}, lambda exe: set())
+        luma.assert_called_once()
+        spotify.assert_not_called()
+
+    def place(self, windows, placed_after):
+        """Joue le placement : windows = fenêtre trouvée à chaque tour, placed_after = tours où elle est en place."""
+        seq = iter(windows)
+        moves = []
+        state = {"n": 0}
+
+        def placed(hwnd, hmon):
+            state["n"] += 1
+            return state["n"] > placed_after
+
+        ok = companions.keep_in_place(lambda: next(seq, 7), (1, (0, 0, 10, 10)), sleep=lambda s: None,
+                                      place=lambda hwnd, work: moves.append(hwnd), placed=placed)
+        return ok, moves
+
+    def test_waits_for_the_window_then_places_it_once(self):
+        ok, moves = self.place([None, None, 7], placed_after=1)
+        self.assertTrue(ok)
+        self.assertEqual(moves, [7])
+
+    def test_puts_it_back_when_the_app_moves_it(self):
+        ok, moves = self.place([7], placed_after=3)
+        self.assertTrue(ok)
+        self.assertEqual(moves, [7, 7, 7])
+
+    def test_gives_up_when_the_window_never_comes(self):
+        self.assertFalse(companions.keep_in_place(lambda: None, (1, (0, 0, 10, 10)), sleep=lambda s: None,
+                                                  place=lambda h, w: None, placed=lambda h, m: False))
 
 
 class TestSync(unittest.TestCase):
@@ -55,6 +111,16 @@ class TestWindows(unittest.TestCase):
     def test_process_snapshot_sees_this_process(self):
         exes = autostart.running_exes()
         self.assertTrue(any(e.startswith("python") for e in exes), sorted(exes)[:10])
+
+    def test_pids_of_finds_this_process(self):
+        exe = next(e for p, e in autostart.processes() if p == os.getpid())
+        self.assertIn(os.getpid(), autostart.pids_of(exe))
+
+    def test_second_monitor_is_not_the_primary(self):
+        target = companions.second_monitor()
+        if target is not None:
+            left, top, right, bottom = target[1]
+            self.assertTrue(right > left and bottom > top)
 
     def test_named_mutex(self):
         name = f"Local\\Carbone.RLOverlay.test.{os.getpid()}"

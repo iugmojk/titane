@@ -2,7 +2,8 @@
 
 Un petit veilleur sans interface, lancé à l'ouverture de session Windows (clé Run de l'utilisateur), lit la
 liste des processus toutes les quelques secondes : c'est un instantané du système, aucun processus n'est
-ouvert, le jeu non plus. Quand le jeu démarre et que RLOverlay ne tourne pas, il lance l'app.
+ouvert, le jeu non plus. Quand le jeu démarre et que RLOverlay ne tourne pas, il lance l'app ; il ouvre
+aussi les applis cochées dans les paramètres (voir companions.py).
 Décocher l'option retire la clé ; le veilleur le voit et s'arrête.
 """
 
@@ -16,6 +17,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
 
+from . import companions
 from .winutil import GAME_EXE, IS_WINDOWS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -53,24 +55,32 @@ if IS_WINDOWS:
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
-def running_exes() -> set[str]:
-    """Noms des exécutables lancés (en minuscules), lus dans un instantané du système."""
+def processes() -> list[tuple[int, str]]:
+    """(pid, exécutable en minuscules) de chaque processus, lus dans un instantané du système."""
     if not IS_WINDOWS:
-        return set()
+        return []
     snap = _k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if not snap or snap == INVALID_HANDLE:
-        return set()
-    out: set[str] = set()
+        return []
+    out: list[tuple[int, str]] = []
     try:
         e = PROCESSENTRY32W()
         e.dwSize = ctypes.sizeof(e)
         ok = _k32.Process32FirstW(snap, ctypes.byref(e))
         while ok:
-            out.add(e.szExeFile.lower())
+            out.append((e.th32ProcessID, e.szExeFile.lower()))
             ok = _k32.Process32NextW(snap, ctypes.byref(e))
     finally:
         _k32.CloseHandle(snap)
     return out
+
+
+def running_exes() -> set[str]:
+    return {exe for _, exe in processes()}
+
+
+def pids_of(exe: str) -> set[int]:
+    return {pid for pid, name in processes() if name == exe}
 
 
 def hold_mutex(name: str) -> tuple[int | None, bool]:
@@ -155,19 +165,29 @@ def launch_app() -> None:
     _spawn([str(pythonw()), "-m", "rloverlay"])
 
 
+def open_companions() -> None:
+    try:
+        companions.open_all(companions.settings(), pids_of)
+    except Exception:  # noqa: BLE001 — une appli introuvable ne doit pas arrêter le veilleur
+        pass
+
+
 def watch_loop(exes: Callable[[], set[str]], app_running: Callable[[], bool], launch: Callable[[], None],
                enabled: Callable[[], bool], sleep: Callable[[float], None] = time.sleep,
-               rounds: int | None = None) -> None:
+               rounds: int | None = None, on_game_start: Callable[[], None] = lambda: None) -> None:
     """Lance l'app quand le jeu apparaît (un front montant : si tu quittes l'app pendant que le jeu tourne,
-    elle n'est pas relancée avant le prochain démarrage du jeu). S'arrête quand l'option est décochée."""
+    elle n'est pas relancée avant le prochain démarrage du jeu), puis les applis qui vont avec (Spotify,
+    Luma), même si l'app tournait déjà. S'arrête quand l'option est décochée."""
     was_running = False
     n = 0
     while rounds is None or n < rounds:
         if not enabled():
             return
         game = GAME_EXE in exes()
-        if game and not was_running and not app_running():
-            launch()
+        if game and not was_running:
+            if not app_running():
+                launch()
+            on_game_start()
         was_running = game
         sleep(POLL_SEC)
         n += 1
@@ -177,5 +197,6 @@ def main() -> int:
     handle, taken = hold_mutex(WATCH_MUTEX)
     if taken:
         return 0  # un veilleur tourne déjà
-    watch_loop(running_exes, lambda: mutex_exists(APP_MUTEX), launch_app, lambda: registered() is not None)
+    watch_loop(running_exes, lambda: mutex_exists(APP_MUTEX), launch_app, lambda: registered() is not None,
+               on_game_start=open_companions)
     return 0
