@@ -7,6 +7,7 @@ import sqlite3
 import statistics
 import threading
 import time
+import zlib
 from pathlib import Path
 
 SCHEMA = """
@@ -91,7 +92,18 @@ CREATE TABLE IF NOT EXISTS match_health (
     data        TEXT NOT NULL           -- JSON : figeages, coupures, ping, charge du PC et du réseau (sysprobe)
 );
 CREATE INDEX IF NOT EXISTS idx_health_started ON match_health(started_at);
+CREATE TABLE IF NOT EXISTS match_samples (
+    health_id   INTEGER PRIMARY KEY REFERENCES match_health(id) ON DELETE CASCADE,
+    data        BLOB NOT NULL           -- JSON compressé (zlib) : mesures de chaque seconde, figeages bruts, carte réseau
+);
+CREATE TABLE IF NOT EXISTS machine_snapshots (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          REAL NOT NULL,
+    data        TEXT NOT NULL           -- JSON : config du PC et du jeu (sysprobe.machine_info), une ligne par changement
+);
 """
+# Valeurs de machine_info qui bougent d'une mesure à l'autre sans que la config change
+VOLATILE_MACHINE_KEYS = {"network": ("signal", "link_mbps")}
 ADDED_COLUMNS = {"match_players": [("touches", "INTEGER"), ("demoed", "INTEGER"), ("hit_max", "REAL")]}
 
 
@@ -330,11 +342,60 @@ class Store:
             self.db.execute("UPDATE match_health SET data = ? WHERE id = ?",
                             (json.dumps(data, ensure_ascii=False), health_id))
 
-    def match_health(self, limit: int = 50) -> list[dict]:
-        """Les dernières parties mesurées, de la plus ancienne à la plus récente, avec le compte et le score
-        quand la partie est dans l'historique. Vide si la base date d'avant le rapport de lag."""
+    def add_match_samples(self, health_id: int, raw: dict) -> None:
+        """Mesures brutes d'une partie, gardées sans limite de durée pour le diagnostic du lag."""
+        blob = zlib.compress(json.dumps(raw, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 6)
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO match_samples(health_id, data) VALUES (?, ?)", (health_id, blob))
+
+    def match_samples(self, health_ids: list[int] | None = None) -> dict[int, dict]:
+        """{id de la mesure: mesures brutes} ; toutes si health_ids est None."""
+        q = "SELECT health_id, data FROM match_samples"
+        args: list = []
+        if health_ids is not None:
+            if not health_ids:
+                return {}
+            q += f" WHERE health_id IN ({','.join('?' * len(health_ids))})"
+            args = list(health_ids)
+        with self.lock:
+            try:
+                rows = self.db.execute(q, args).fetchall()
+            except sqlite3.OperationalError:  # base en lecture seule pas encore mise à jour par l'app
+                return {}
+        return {r["health_id"]: json.loads(zlib.decompress(r["data"])) for r in rows}
+
+    def add_machine_snapshot(self, info: dict, at: float | None = None) -> bool:
+        """Garde la config du PC si elle a changé depuis la dernière (pilote, Windows, réglages du jeu…)."""
+        def stable(d: dict) -> dict:
+            out = dict(d)
+            for key, drop in VOLATILE_MACHINE_KEYS.items():
+                if isinstance(out.get(key), dict):
+                    out[key] = {k: v for k, v in out[key].items() if k not in drop}
+            return out
+
+        with self.lock, self.db:
+            last = self.db.execute("SELECT data FROM machine_snapshots ORDER BY at DESC, id DESC LIMIT 1").fetchone()
+            if last is not None and stable(json.loads(last["data"])) == stable(json.loads(json.dumps(info))):
+                return False
+            self.db.execute("INSERT INTO machine_snapshots(at, data) VALUES (?, ?)",
+                            (time.time() if at is None else at, json.dumps(info, ensure_ascii=False)))
+            return True
+
+    def machine_snapshots(self) -> list[dict]:
+        """Configs successives du PC, de la plus ancienne à la plus récente : [{"at", "data"}]."""
+        with self.lock:
+            try:
+                rows = self.db.execute("SELECT at, data FROM machine_snapshots ORDER BY at, id").fetchall()
+            except sqlite3.OperationalError:
+                return []
+        return [{"at": r["at"], "data": json.loads(r["data"])} for r in rows]
+
+    def match_health(self, limit: int | None = 50) -> list[dict]:
+        """Les dernières parties mesurées (toutes si limit est None), de la plus ancienne à la plus récente,
+        avec le score quand la partie est dans l'historique. Vide si la base date d'avant le rapport de lag."""
         q = ("SELECT h.*, m.score_my, m.score_opp, m.overtime FROM match_health h"
              " LEFT JOIN matches m ON m.id = h.match_id ORDER BY h.started_at DESC LIMIT ?")
+        limit = -1 if limit is None else limit  # SQLite : LIMIT -1 = sans limite
         with self.lock:
             try:
                 rows = self.db.execute(q, (limit,)).fetchall()

@@ -1,10 +1,14 @@
 import ctypes
+import json
 import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 from rloverlay import sysprobe
-from rloverlay.lagreport import build_report
+from rloverlay.lagreport import build_report, write_lag_data
+from rloverlay.store import Store
 from rloverlay.sysprobe import summarize
 
 T0 = 1_800_000_000.0
@@ -63,6 +67,44 @@ class TestReport(unittest.TestCase):
                      "pertes 50,0 %", "PacketSendRate=30"):
             self.assertIn(part, md)
         self.assertNotIn("None", md)
+
+    def test_history_weeks_and_config_changes(self):
+        week = 7 * 86400
+        rows = [{"started_at": T0 + i * week, "ended_at": T0 + i * week + 300, "playlist": 11, "result": "W",
+                 "offline": 0, "score_my": 3, "score_opp": 1,
+                 "data": {"hitches": [{"t": 10.0, "ms": 900 - i * 100}], "disconnects": 0}} for i in range(3)]
+        newer = {**MACHINE, "gpus": [{**MACHINE["gpus"][0], "driver": "1.3"}],
+                 "network": {**MACHINE["network"], "signal": 40}}  # le signal seul ne compte pas
+        snaps = [{"at": T0, "data": MACHINE}, {"at": T0 + week, "data": newer}]
+        md = build_report(rows[-1:], MACHINE, now=T0 + 3 * week, history=rows, snapshots=snaps)
+        self.assertIn("3 parties mesurées", md)
+        self.assertIn("détail de la dernière", md)
+        self.assertIn("## Évolution par semaine", md)
+        self.assertEqual(md.count("| 100 % |"), 3)  # une ligne par semaine, chacune avec figeage
+        self.assertIn("gpus.0.driver : 1.2 → 1.3", md)
+        self.assertNotIn("signal :", md)
+        self.assertIn("900 ms", md)  # le plus long de tout l'historique, pas seulement du détail
+
+    def test_raw_lag_data_export_and_machine_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "t.db")
+            self.assertTrue(store.add_machine_snapshot(MACHINE, at=T0))
+            # Signal Wi-Fi différent : pas un changement de config
+            self.assertFalse(store.add_machine_snapshot({**MACHINE, "network": {**MACHINE["network"], "signal": 30}}))
+            self.assertTrue(store.add_machine_snapshot({**MACHINE, "power_plan": "Performances élevées"}))
+            hid = store.add_match_health({"match_id": None, "started_at": T0, "ended_at": T0 + 300, "playlist": 11,
+                                          "result": "L", "offline": 0, "data": {"hitches": [], "disconnects": 0}})
+            store.add_match_samples(hid, {"samples": [sample(1, 40.0, {})], "hitches": [], "net": {}})
+            store.add_match_health({"match_id": None, "started_at": T0 + 400, "ended_at": T0 + 700, "playlist": 11,
+                                    "result": None, "offline": 1, "data": {"hitches": [], "disconnects": 0}})
+            n = write_lag_data(Path(tmp) / "lag.json", store)
+            out = json.loads((Path(tmp) / "lag.json").read_text(encoding="utf-8"))
+            store.close()
+        self.assertEqual(n, 2)
+        self.assertEqual(len(out["machine"]), 2)
+        self.assertEqual(out["matches"][0]["raw"]["samples"][0]["cpu"], 40.0)
+        self.assertIsNone(out["matches"][1]["raw"])
+        self.assertEqual(out["matches"][0]["result"], "défaite")
 
     def test_empty_report(self):
         md = build_report([], MACHINE, now=T0)

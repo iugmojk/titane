@@ -31,6 +31,7 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
                  session: Callable[[], dict] | None = None, on_reset_session: Callable[[], None] | None = None,
                  on_open_stats: Callable[[], None] | None = None, on_export: Callable[[Path], int] | None = None,
                  on_report: Callable[[Path], int] | None = None,
+                 on_lag_data: Callable[[Path], int] | None = None,
                  on_session_card: Callable[[], Path | None] | None = None,
                  dashboard: Callable[[], dict | None] | None = None, rank_icons: dict[str, Path] | None = None,
                  toggles: tuple[QAction, ...] = ()):
@@ -42,6 +43,7 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
         self.on_open_stats = on_open_stats
         self.on_export = on_export          # (chemin) -> nombre de parties exportées
         self.on_report = on_report          # (chemin) -> nombre de parties dans le rapport de lag
+        self.on_lag_data = on_lag_data      # (chemin) -> nombre de parties dans les mesures brutes du lag
         self.on_session_card = on_session_card  # () -> image de la session enregistrée, ou None sans partie
         self.dashboard = dashboard          # () -> dernier état de l'overlay (Engine.view), ou None sans le jeu
         self.rank_icons = rank_icons or {}  # tier -> logo de rang fourni par l'utilisateur

@@ -685,6 +685,11 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(d["mm_ping"], {"region": "EU", "ms": 48.0, "usual": 24.0})
         self.assertEqual(d["disconnects"], 1)
         self.assertEqual(d["system"]["cpu"], {"avg": 60.0, "max": 97.0})
+        # Les mesures brutes de chaque seconde sont gardées à côté du bilan
+        raw = self.store.match_samples([row["id"]])[row["id"]]
+        self.assertEqual([s["cpu"] for s in raw["samples"]], [23.0, 97.0])
+        self.assertEqual([h["sec"] for h in raw["hitches"]], [0.2, 0.62])
+        self.assertEqual(raw["net"]["type"], "ethernet")
         # Partie coupée avant la fin, sans nouvelle recherche : gardée quand même pour le rapport
         self.e.on_stats_event("UpdateState", upd("coupee", ROSTER))
         self.e.on_log_event(LogEvent("disconnect"), False)

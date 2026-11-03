@@ -12,6 +12,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from .bindings import BindingTracker
 from .engine import Engine
 from .export import write_export
 from .gamepad import Gamepads
-from .lagreport import write_report
+from .lagreport import write_lag_data, write_report
 from .launchlog import LogTailer
 from .luma import LumaLink
 from .ranks import RankTable
@@ -36,7 +37,7 @@ from .statsapi import StatsApiClient
 from .store import Store
 from .settings import SettingsWindow
 from .stats import build_stats
-from .sysprobe import Probe
+from .sysprobe import Probe, machine_info
 from .webserver import StatsServer
 from .winutil import game_focused, key_down
 
@@ -44,6 +45,7 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 ICON_PATH = Path(__file__).resolve().parent / "assets" / "rloverlay.ico"
 
 
+MACHINE_CHECK_MS = 15 * 60 * 1000
 PROJECT_RANKS_DIR = Path(__file__).resolve().parent.parent / "ranks"
 
 
@@ -183,6 +185,10 @@ class App:
         self.slow = QTimer()
         self.slow.timeout.connect(self.engine.tick)
         self.slow.start(1000)
+        # Config du PC et du jeu, gardée à chaque changement pour relier le lag à un pilote, un réglage…
+        self.machine = QTimer()
+        self.machine.timeout.connect(self._record_machine)
+        self.machine.start(MACHINE_CHECK_MS)
 
     # ------------------------------------------------------------------------------------------
 
@@ -192,6 +198,7 @@ class App:
         self.probe.start()
         self.stats.start()
         self.stats_server.start()
+        self._record_machine()
         if self.remote:
             self.remote.start()
         if self.cfg.get("open_with_game"):
@@ -234,6 +241,14 @@ class App:
         with self.engine.lock:
             self.engine._touch(derived=True)
 
+    def _record_machine(self) -> None:
+        def run() -> None:
+            try:
+                self.store.add_machine_snapshot(machine_info(rl_config_dir(self.log_path)))
+            except Exception:  # une mesure ratée ne doit jamais gêner l'app
+                pass
+        threading.Thread(target=run, daemon=True, name="Machine").start()
+
     def _sync_autostart(self) -> None:
         try:
             autostart.sync(bool(self.cfg.get("open_with_game")))
@@ -250,6 +265,7 @@ class App:
                 on_open_stats=self.open_stats_web, dashboard=lambda: self._base,
                 on_export=lambda path: write_export(path, self.store, self.ranks),
                 on_report=lambda path: write_report(path, self.store, rl_config_dir(self.log_path)),
+                on_lag_data=lambda path: write_lag_data(path, self.store),
                 on_session_card=self.save_session_card,
                 rank_icons=self.rank_icon_files, toggles=(self.act_hide, self.act_preview))
         self.settings_win.show()
@@ -410,9 +426,9 @@ def rl_config_dir(log_path: Path | None) -> Path | None:
     return log_path.parent.parent / "Config" if log_path else None
 
 
-def report_cli(target: str) -> int:
-    """--report : écrit le rapport de lag sans lancer l'overlay ni rien modifier (base en lecture seule,
-    config lue sans config.load() qui la réécrit)."""
+def report_cli(target: str, raw: bool = False) -> int:
+    """--report (ou --lag-data avec raw) : écrit le rapport de lag (ou toutes les mesures brutes) sans lancer
+    l'overlay ni rien modifier (base en lecture seule, config lue sans config.load() qui la réécrit)."""
     try:
         saved = json.loads(config_mod.config_path().read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -420,14 +436,15 @@ def report_cli(target: str) -> int:
     log = Path(saved["launch_log_path"]) if saved.get("launch_log_path") else config_mod.default_launch_log()
     downloads = Path.home() / "Downloads"
     path = Path(target) if target else (downloads if downloads.is_dir() else Path.home()) / \
-        f"{APP_NAME}-rapport-lag-{time.strftime('%Y-%m-%d')}.md"
+        (f"{APP_NAME}-mesures-lag-{time.strftime('%Y-%m-%d')}.json" if raw
+         else f"{APP_NAME}-rapport-lag-{time.strftime('%Y-%m-%d')}.md")
     try:
         store = Store(config_mod.data_dir() / "history.db", readonly=True)
     except sqlite3.Error as e:
         print(f"Historique illisible ({e}) : lance RLOverlay au moins une fois.", file=sys.stderr)
         return 1
     try:
-        n = write_report(path, store, rl_config_dir(log))
+        n = write_lag_data(path, store) if raw else write_report(path, store, rl_config_dir(log))
     finally:
         store.close()
     print(f"{n} partie{'s' if n > 1 else ''} -> {path}")
@@ -440,11 +457,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, help="port de l'API de stats (défaut : config, 49123)")
     ap.add_argument("--show-always", action="store_true", help="afficher même si le jeu n'est pas au premier plan")
     ap.add_argument("--settings", action="store_true", help="ouvrir la fenêtre de paramètres au démarrage")
+    ap.add_argument("--lag-data", nargs="?", const="", metavar="CHEMIN",
+                    help="exporter toutes les mesures de lag (JSON, dans Téléchargements par défaut) et quitter")
     ap.add_argument("--report", nargs="?", const="", metavar="CHEMIN",
                     help="écrire le rapport de lag (Markdown, dans Téléchargements par défaut) et quitter")
     args = ap.parse_args(argv)
     if args.report is not None:
         return report_cli(args.report)
+    if args.lag_data is not None:
+        return report_cli(args.lag_data, raw=True)
 
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-logging")

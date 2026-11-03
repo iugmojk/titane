@@ -7,6 +7,7 @@ noms de processus et des réglages.
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime
 from pathlib import Path
@@ -217,15 +218,89 @@ def hitches_section(rows: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_report(rows: list[dict], machine: dict, now: float | None = None) -> str:
+def weekly_section(rows: list[dict]) -> str:
+    """Évolution semaine par semaine, pour voir si un changement (pilote, box, réglage) a aidé."""
+    weeks: dict[str, list[dict]] = {}
+    for r in rows:
+        d = datetime.fromtimestamp(r["started_at"])
+        monday = datetime.fromordinal(d.toordinal() - d.weekday())
+        weeks.setdefault(monday.strftime("%d/%m/%Y"), []).append(r)
+    lines = ["## Évolution par semaine", "",
+             "| Semaine du | Parties | Avec figeage | Figeages (plus long) | CPU moy | Ping internet moy | Pertes internet "
+             "| Pertes box | Coupures | Défaites |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for week, rs in weeks.items():
+        hs = [h for r in rs for h in r["data"]["hitches"]]
+        sysv = [r["data"]["system"] for r in rs if r["data"].get("system")]
+
+        def loss(key):
+            ps = [s[key] for s in sysv if s.get(key)]
+            sent = sum(p["sent"] for p in ps)
+            return _num(100 * sum(p["lost"] for p in ps) / sent, " %", 1) if sent else "–"
+
+        cpu = [s["cpu"]["avg"] for s in sysv if s.get("cpu")]
+        wan = [s["ping_wan"]["avg"] for s in sysv if (s.get("ping_wan") or {}).get("avg") is not None]
+        decided = [r for r in rs if r["result"] in ("W", "L", "A")]
+        lost = sum(r["result"] in ("L", "A") for r in decided)
+        lines.append(" | ".join([
+            f"| {week}", str(len(rs)), _num(100 * sum(bool(r["data"]["hitches"]) for r in rs) / len(rs), " %"),
+            f"{len(hs)} ({_num(max(h['ms'] for h in hs), ' ms')})" if hs else "0",
+            _num(sum(cpu) / len(cpu) if cpu else None, " %"), _num(sum(wan) / len(wan) if wan else None, " ms"),
+            loss("ping_wan"), loss("ping_lan"), str(sum(r["data"].get("disconnects") or 0 for r in rs)),
+            (_num(100 * lost / len(decided), " %") if decided else "–") + " |"]))
+    return "\n".join(lines) + "\n"
+
+
+def _flat(d, prefix: str = "") -> dict[str, object]:
+    out: dict[str, object] = {}
+    items = d.items() if isinstance(d, dict) else enumerate(d) if isinstance(d, list) else None
+    if items is None:
+        return {prefix: d}
+    for k, v in items:
+        out.update(_flat(v, f"{prefix}.{k}" if prefix else str(k)))
+    return out
+
+
+def config_section(snapshots: list[dict]) -> str:
+    """Changements de la config du PC et du jeu au fil du temps (relevée au lancement de l'app, puis toutes
+    les 15 minutes ; une ligne seulement quand quelque chose change)."""
+    if not snapshots:
+        return ""
+    lines = ["## Changements de configuration", "",
+             f"Config relevée depuis le {_date(snapshots[0]['at'])}. Chaque ligne : ce qui a changé ce jour-là."]
+    if len(snapshots) == 1:
+        lines.append("\nAucun changement depuis.")
+    else:
+        lines += ["", "| Date | Changement |", "|---|---|"]
+        volatile = (".signal", ".link_mbps")
+        for prev, cur in zip(snapshots, snapshots[1:]):
+            a, b = _flat(prev["data"]), _flat(cur["data"])
+            diffs = [f"{k} : {a.get(k, '–')} → {b.get(k, '–')}" for k in sorted(set(a) | set(b))
+                     if a.get(k) != b.get(k) and not k.endswith(volatile)]
+            if diffs:
+                lines.append(f"| {_date(cur['at'])} | {'<br>'.join(diffs[:12])}"
+                             f"{f'<br>… et {len(diffs) - 12} autres' if len(diffs) > 12 else ''} |")
+    return "\n".join(lines) + "\n"
+
+
+def build_report(rows: list[dict], machine: dict, now: float | None = None, history: list[dict] | None = None,
+                 snapshots: list[dict] = ()) -> str:
+    """rows : parties détaillées une par une ; history : toutes les parties mesurées, pour le bilan,
+    l'évolution et les figeages les plus longs (rows par défaut)."""
     now = time.time() if now is None else now
+    history = rows if history is None else history
+    n = len(history)
+    span = (f"{n} partie{'s' if n > 1 else ''} mesurée{'s' if n > 1 else ''}, du {_date(history[0]['started_at'])}"
+            f" au {_date(history[-1]['started_at'])}" if history else "aucune partie mesurée pour l'instant")
+    if history and len(rows) < n:
+        span += " · détail de la dernière" if len(rows) == 1 else f" · détail des {len(rows)} dernières"
     head = [f"# Rapport de lag · {APP_NAME} {__version__}", "",
-            f"Généré le {datetime.fromtimestamp(now).strftime('%d/%m/%Y à %H:%M')} · "
-            + (f"{len(rows)} parties, du {_date(rows[0]['started_at'])} au {_date(rows[-1]['started_at'])}"
-               if rows else "aucune partie mesurée pour l'instant"), ""]
+            f"Généré le {datetime.fromtimestamp(now).strftime('%d/%m/%Y à %H:%M')} · {span}", ""]
     parts = ["\n".join(head), PROMPT, GLOSSARY, machine_section(machine)]
-    if rows:
-        parts += [summary_section(rows), matches_section(rows), hitches_section(rows)]
+    if history:
+        parts += [summary_section(history), weekly_section(history)]
+        if snapshots:
+            parts.append(config_section(list(snapshots)))
+        parts += [matches_section(rows), hitches_section(history)]
     else:
         parts.append("## Parties\n\nAucune partie mesurée : lance RLOverlay, joue quelques parties, puis "
                      "régénère le rapport.\n")
@@ -233,7 +308,46 @@ def build_report(rows: list[dict], machine: dict, now: float | None = None) -> s
 
 
 def write_report(path: Path | str, store: Store, rl_config_dir: Path | None, limit: int = 50) -> int:
-    """Écrit le rapport des `limit` dernières parties ; renvoie le nombre de parties."""
-    rows = store.match_health(limit)
-    Path(path).write_text(build_report(rows, machine_info(rl_config_dir)), encoding="utf-8")
+    """Écrit le rapport : bilan et évolution sur tout l'historique, détail des `limit` dernières parties.
+    Renvoie le nombre de parties mesurées."""
+    history = store.match_health(None)
+    Path(path).write_text(build_report(history[-limit:], machine_info(rl_config_dir), history=history,
+                                       snapshots=store.machine_snapshots()), encoding="utf-8")
+    return len(history)
+
+
+LAG_DATA_NOTES = [
+    f"Toutes les mesures de lag de {APP_NAME}, partie par partie, pour un diagnostic approfondi. Le rapport de lag "
+    "(Markdown) en est le résumé.",
+    "Dates : start / end en heure locale (ISO 8601) ; dans raw, at = horodatage Unix en secondes.",
+    "summary : le bilan de la partie (figeages avec la charge du PC à ce moment, moyennes et pics, pings, coupures, "
+    "ping du matchmaking et ping habituel).",
+    "raw.samples : une mesure par seconde. cpu = % de tout le CPU, rl = part de Rocket League, gpu = % du moteur 3D, "
+    "ram = % utilisée, avail_mb = mémoire libre, vram_mb, procs = processus à 1 % ou plus, down_kbps / up_kbps = "
+    "débit de la carte réseau, net_errors, lan = ping de la box (ms, null = perdu), wan = ping internet.",
+    "raw.hitches : chaque figeage du jeu, at = fin du silence de l'API de stats, sec = sa durée.",
+    "raw.net : la carte réseau utilisée (type, débit du lien, Wi-Fi : signal, canal, bande, norme).",
+    "machine : la config du PC et du jeu à chaque changement (pilote, Windows, plan d'alimentation, réglages du jeu…).",
+    "Ni pseudo, ni identifiant, ni adresse IP.",
+]
+
+
+def write_lag_data(path: Path | str, store: Store) -> int:
+    """Exporte toutes les mesures de lag en JSON (bilans et mesures brutes de chaque partie) ; renvoie le
+    nombre de parties."""
+    rows = store.match_health(None)
+    raw = store.match_samples()
+    iso = lambda ts: datetime.fromtimestamp(ts).isoformat(timespec="seconds")  # noqa: E731
+    out = {
+        "format": "rloverlay-lag-data", "version": 1, "app": f"{APP_NAME} {__version__}",
+        "exported_at": iso(time.time()), "notes": LAG_DATA_NOTES,
+        "machine": [{"at": iso(s["at"]), **s["data"]} for s in store.machine_snapshots()],
+        "matches": [{
+            "start": iso(r["started_at"]), "end": iso(r["ended_at"]), "mode": playlist_name(r["playlist"]),
+            "result": RESULTS.get(r["result"]), "offline": bool(r["offline"]),
+            "score": [r["score_my"], r["score_opp"]] if r.get("score_my") is not None else None,
+            "summary": r["data"], "raw": raw.get(r["id"]),
+        } for r in rows],
+    }
+    Path(path).write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return len(rows)

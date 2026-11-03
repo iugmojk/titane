@@ -318,12 +318,19 @@ class SettingsPages:
                               "pour trouver quoi régler")
             report.clicked.connect(self._report)
             data_row.addWidget(report)
+        if self.on_lag_data is not None:
+            lag_data = QPushButton("Mesures brutes du lag…")
+            lag_data.setToolTip("Toutes les mesures de lag, seconde par seconde, de toutes tes parties (JSON)")
+            lag_data.clicked.connect(self._lag_data)
+            data_row.addWidget(lag_data)
         data_row.addStretch(1)
         self.export_result = label("Exporter : toutes tes parties (score, stats, joueurs, buts), l'évolution du "
                                    "MMR et les pings dans un seul fichier JSON qui s'explique lui-même, prêt à "
                                    "donner à une IA. Ni réglages ni clés API.<br>Rapport de lag : figeages du "
-                                   "jeu, charge du PC, pings vers ta box et internet, coupures, partie par partie, "
-                                   "avec la config du PC et du jeu. Ni pseudo ni adresse.", "hint")
+                                   "jeu, charge du PC, pings vers ta box et internet, coupures, sur tout "
+                                   "l'historique semaine par semaine, avec les changements de config du PC et du "
+                                   "jeu. Ni pseudo ni adresse.<br>Mesures brutes : tout ce qui a été mesuré, "
+                                   "seconde par seconde, pour aller plus loin. Rien n'est jamais effacé.", "hint")
         note = label("Le port doit correspondre à « Port » dans TAStatsAPI.ini (49123 par défaut). Le port et le "
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
         luma_note = label("Demande que Luma tourne avec une scène appliquée. Rien n'est envoyé au jeu.",
@@ -418,6 +425,9 @@ class SettingsPages:
 
     def _report(self) -> None:
         self._save_data("rapport-lag", "Rapport de lag", "Markdown (*.md)", self.on_report, "dans le rapport")
+
+    def _lag_data(self) -> None:
+        self._save_data("mesures-lag", "Mesures brutes du lag", "JSON (*.json)", self.on_lag_data, "exportée")
 
     def _save_data(self, stem: str, title: str, filt: str, write: Callable[[Path], int], done: str) -> None:
         folder = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or Path.home())

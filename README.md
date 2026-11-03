@@ -108,11 +108,20 @@ dès que la session repart.
   (pertes, gigue), le ping que le jeu écrit dans `Launch.log` avant chaque recherche, et les coupures avec le
   serveur de partie.
 
+**Tout est gardé, sans limite de durée** dans `history.db` : le bilan de chaque partie (`match_health`), les
+mesures brutes de chaque seconde et chaque figeage (`match_samples`, JSON compressé, une dizaine de Ko par
+partie), et la config du PC et du jeu à chaque changement (`machine_snapshots`, relevée au lancement de l'app
+puis toutes les 15 minutes : pilote, Windows, plan d'alimentation, réglages graphiques…). Rien n'est effacé.
+
 Avancé → « Rapport de lag… » écrit un fichier Markdown à donner à une IA : une consigne qui lui demande
 diagnostic, corrections et angles morts, la config du PC et du jeu (Windows, CPU, GPU et pilote, plan
-d'alimentation, mode Jeu, Game Bar, carte réseau, réglages graphiques), puis les 50 dernières parties et leurs
-figeages avec la charge du PC à ce moment. Ni pseudo, ni identifiant, ni adresse. Sans ouvrir l'app :
-`.venv\Scripts\python -m rloverlay --report [chemin]` (base lue en lecture seule, dans Téléchargements par défaut).
+d'alimentation, mode Jeu, Game Bar, carte réseau, réglages graphiques), le bilan de **tout l'historique**,
+son **évolution semaine par semaine** (figeages, CPU, ping et pertes, coupures, défaites), les **changements de
+configuration** datés, puis le détail des 50 dernières parties et les figeages les plus longs avec la charge du
+PC à ce moment. Avancé → « Mesures brutes du lag… » exporte en JSON tout ce qui a été mesuré, seconde par
+seconde, pour un diagnostic plus poussé. Ni pseudo, ni identifiant, ni adresse. Sans ouvrir l'app (base lue en
+lecture seule, dans Téléchargements par défaut) : `.venv\Scripts\python -m rloverlay --report [chemin]` ou
+`--lag-data [chemin]`.
 Le jeu n'expose ni ses images par seconde ni son ping en partie : pour ceux-là, Paramètres du jeu → Interface
 → graphiques de performance.
 

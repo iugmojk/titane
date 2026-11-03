@@ -332,12 +332,16 @@ class MatchEvents:
 
         # Bilan pour le rapport de lag, gardé même pour une partie coupée ou hors ligne
         h = m["health"]
-        health = {**summarize(self.probe.end() if self.probe is not None else None, h["hitches"], m["started_at"]),
+        capture = self.probe.end() if self.probe is not None else None
+        health = {**summarize(capture, h["hitches"], m["started_at"]),
                   "disconnects": h["disconnects"],
                   "mm_ping": {k: h["ping"][k] for k in ("region", "ms", "usual")} if h["ping"] else None}
         health_id = self.store.add_match_health({
             "match_id": match_id, "started_at": m["started_at"], "ended_at": now, "playlist": pl, "result": result,
             "offline": int(m["offline"]), "data": health})
+        if capture or h["hitches"]:
+            # Tout ce qui a été mesuré, seconde par seconde, gardé pour diagnostiquer le lag plus tard
+            self.store.add_match_samples(health_id, {**(capture or {}), "hitches": h["hitches"]})
 
         me = next((p for p in m["players"].values() if p["is_me"]), None)
         my_goals = [g["kmh"] for g in m.get("goals", []) if g["mine"] and g["kmh"] is not None]
