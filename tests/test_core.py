@@ -661,6 +661,18 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(me["rank"]["name"], "Champion I")
         self.assertEqual(self.e.view()["mmr"], 1382)
 
+    def test_each_match_remembers_solo_or_party(self):
+        self.queue(50.1456, party=1)
+        self.play("solo", 0, (1, 0))
+        self.queue(50.1456, party=2)
+        self.play("duo", 0, (1, 0))
+        self.e.on_log_event(LogEvent("party_search"), False)  # recherche lancée par un coéquipier
+        self.e.on_log_event(LogEvent("join", {"playlist": 11}), False)
+        self.play("pote", 0, (1, 0))
+        self.play("privee", 0, (1, 0))  # aucune recherche avant : inconnu
+        rows = self.store.db.execute("SELECT guid, party_size FROM matches ORDER BY id").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("solo", 1), ("duo", 2), ("pote", 0), ("privee", None)])
+
     def test_each_match_keeps_its_lag_measures_without_showing_them(self):
         probe = FakeProbe()
         self.e.probe = probe

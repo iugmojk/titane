@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS matches (
     mmr_before  REAL,
     mmr_after   REAL,
     mmr_exact   INTEGER NOT NULL DEFAULT 0,
-    arena       TEXT
+    arena       TEXT,
+    party_size  INTEGER                 -- 1 seul, n en groupe de n, 0 en groupe (taille inconnue), NULL inconnu
 );
 CREATE INDEX IF NOT EXISTS idx_matches_account ON matches(account_id, ended_at);
 CREATE TABLE IF NOT EXISTS match_players (
@@ -104,7 +105,8 @@ CREATE TABLE IF NOT EXISTS machine_snapshots (
 """
 # Valeurs de machine_info qui bougent d'une mesure à l'autre sans que la config change
 VOLATILE_MACHINE_KEYS = {"network": ("signal", "link_mbps")}
-ADDED_COLUMNS = {"match_players": [("touches", "INTEGER"), ("demoed", "INTEGER"), ("hit_max", "REAL")]}
+ADDED_COLUMNS = {"match_players": [("touches", "INTEGER"), ("demoed", "INTEGER"), ("hit_max", "REAL")],
+                 "matches": [("party_size", "INTEGER")]}
 
 
 class Store:
@@ -134,6 +136,15 @@ class Store:
     def close(self) -> None:
         with self.lock:
             self.db.close()
+
+    def backup(self, dest: Path | str) -> None:
+        """Copie cohérente de toute la base (API de sauvegarde de SQLite), même pendant que l'app écrit."""
+        target = sqlite3.connect(str(dest))
+        try:
+            with self.lock:
+                self.db.backup(target)
+        finally:
+            target.close()
 
     # --- mémoire des MMR des autres joueurs (évite de redemander un joueur déjà vu) ---------
 
@@ -249,10 +260,10 @@ class Store:
         with self.lock, self.db:
             cur = self.db.execute(
                 "INSERT INTO matches(guid, account_id, playlist, ranked, started_at, ended_at, my_team, score_my,"
-                " score_opp, overtime, result, mmr_before, mmr_after, mmr_exact, arena)"
+                " score_opp, overtime, result, mmr_before, mmr_after, mmr_exact, arena, party_size)"
                 " VALUES (:guid, :account_id, :playlist, :ranked, :started_at, :ended_at, :my_team, :score_my,"
-                " :score_opp, :overtime, :result, :mmr_before, :mmr_after, :mmr_exact, :arena)",
-                m,
+                " :score_opp, :overtime, :result, :mmr_before, :mmr_after, :mmr_exact, :arena, :party_size)",
+                {"party_size": None, **m},
             )
             mid = cur.lastrowid
             self.db.executemany(
@@ -430,7 +441,7 @@ class Store:
         with self.lock:
             matches = self.db.execute(
                 "SELECT m.id, m.playlist, m.ranked, m.started_at, m.ended_at, m.result, m.score_my, m.score_opp,"
-                " m.overtime, m.mmr_before, m.mmr_after, m.mmr_exact, m.arena,"
+                " m.overtime, m.mmr_before, m.mmr_after, m.mmr_exact, m.arena, m.party_size,"
                 " me.score, me.goals, me.assists, me.saves, me.shots, me.demos, me.touches, me.demoed, me.hit_max,"
                 " (SELECT MAX(g.speed_kmh) FROM match_goals g WHERE g.match_id = m.id AND g.mine = 1) AS fastest"
                 " FROM matches m LEFT JOIN match_players me ON me.match_id = m.id AND me.is_me = 1"

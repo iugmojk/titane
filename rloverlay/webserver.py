@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PAGES = {"/": "stats.html", "/stats": "stats.html", "/stats.html": "stats.html",
-         "/common.js": "common.js", "/common.css": "common.css"}
+         "/common.js": "common.js", "/common.css": "common.css", "/statscore.js": "statscore.js"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
          ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".jpg": "image/jpeg"}

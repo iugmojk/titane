@@ -58,6 +58,9 @@ class Engine(MatchEvents, EngineView):
         self._goal_record: float | None = None  # ton but le plus rapide (km/h), lu une fois dans la base
         self._goal_record_loaded = False
         self.last_ping: dict | None = None     # ping de la dernière recherche : {"region", "ms", "usual", "at"}
+        # Dernière recherche, seul ou en groupe : {"size", "at"} ; size = 1 seul, n en groupe de n,
+        # 0 en groupe de taille inconnue (recherche lancée par un coéquipier), None si le log ne le dit pas
+        self.party: dict | None = None
 
     # ------------------------------------------------------------------ utilitaires internes --
 
@@ -79,6 +82,7 @@ class Engine(MatchEvents, EngineView):
             elif ev.kind == "mmr":
                 self._on_mmr(ev.data, replay)
             elif ev.kind == "party_search" and not replay:
+                self.party = {"size": 0, "at": time.time()}
                 self._refresh_own_mmr()
             elif ev.kind == "join" and not replay:
                 self._on_join(ev.data["playlist"])
@@ -104,6 +108,7 @@ class Engine(MatchEvents, EngineView):
     def _on_mmr(self, d: dict, replay: bool) -> None:
         pl, at = d["playlist"], d.get("at") or time.time()
         self.queued = {"playlist": pl, "at": at}
+        self.party = {"size": d.get("party_size"), "at": at}
         if not self.account:
             return
         if d.get("party_size") and d["party_size"] > 1:

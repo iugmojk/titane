@@ -32,6 +32,7 @@ class TestStatsServer(unittest.TestCase):
         self.assertEqual((code, ctype), (200, "text/html; charset=utf-8"))
         self.assertIn(b"api/stats", body)
         self.assertEqual(self.get("/common.js")[0], 200)
+        self.assertEqual(self.get("/statscore.js")[0], 200)
         code, _, body = self.get("/api/stats?t=1")
         self.assertEqual(code, 200)
         # Les logos passent par le serveur : un navigateur n'ouvre pas les fichiers locaux

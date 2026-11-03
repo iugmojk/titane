@@ -221,13 +221,16 @@ class MatchEvents:
         ping = None
         if guid and self.last_ping and now - self.last_ping["at"] < QUEUE_WINDOW_SEC:
             ping, self.last_ping = self.last_ping, None  # mesuré à la recherche qui a mené ici
+        party = None
+        if guid and self.party and now - self.party["at"] < QUEUE_WINDOW_SEC:
+            party, self.party = self.party["size"], None  # seul ou en groupe à la recherche qui a mené ici
         self.match = {
             "guid": guid, "playlist": pl, "ranked": is_ranked(pl), "started_at": now, "players": {},
             "my_team": None, "team_colours": {}, "score": [0, 0], "overtime": False, "arena": None,
             "ended": False,
             "mmr_before": before, "offline": not guid, "encounters": {},
             "remote_retry_at": now + REMOTE_ROSTER_RETRY_SEC, "remote_retries": 0,
-            "health": {"hitches": [], "disconnects": 0, "ping": ping},
+            "health": {"hitches": [], "disconnects": 0, "ping": ping}, "party_size": party,
         }
         self.phase = "match"
         if self.probe is not None:
@@ -322,7 +325,7 @@ class MatchEvents:
                 "score_my": score_my, "score_opp": score_opp, "overtime": int(m["overtime"]), "result": result,
                 "mmr_before": m["mmr_before"],
                 "mmr_after": (m["mmr_before"] + est) if est is not None else None,
-                "mmr_exact": 0, "arena": m["arena"],
+                "mmr_exact": 0, "arena": m["arena"], "party_size": m["party_size"],
             }, list(m["players"].values()), m.get("goals", []))
             if has_mmr:
                 self._pending_exact.append({"match_id": match_id, "playlist": pl, "ended_at": now})

@@ -22,7 +22,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from . import APP_NAME, __version__
-from . import autostart, sessioncard
+from . import autostart, backup, sessioncard
 from . import config as config_mod
 from .bindings import BindingTracker
 from .engine import Engine
@@ -46,6 +46,7 @@ ICON_PATH = Path(__file__).resolve().parent / "assets" / "rloverlay.ico"
 
 
 MACHINE_CHECK_MS = 15 * 60 * 1000
+BACKUP_CHECK_MS = 60 * 60 * 1000
 PROJECT_RANKS_DIR = Path(__file__).resolve().parent.parent / "ranks"
 
 
@@ -189,6 +190,10 @@ class App:
         self.machine = QTimer()
         self.machine.timeout.connect(self._record_machine)
         self.machine.start(MACHINE_CHECK_MS)
+        # Copie quotidienne de l'historique (vérifiée toutes les heures : l'app peut tourner plusieurs jours)
+        self.backups = QTimer()
+        self.backups.timeout.connect(self._backup)
+        self.backups.start(BACKUP_CHECK_MS)
 
     # ------------------------------------------------------------------------------------------
 
@@ -199,6 +204,7 @@ class App:
         self.stats.start()
         self.stats_server.start()
         self._record_machine()
+        self._backup()
         if self.remote:
             self.remote.start()
         if self.cfg.get("open_with_game"):
@@ -248,6 +254,14 @@ class App:
             except Exception:  # une mesure ratée ne doit jamais gêner l'app
                 pass
         threading.Thread(target=run, daemon=True, name="Machine").start()
+
+    def _backup(self) -> None:
+        def run() -> None:
+            try:
+                backup.daily_backup(self.store, self.ddir / "backups")
+            except Exception as e:  # disque plein, dossier protégé… : l'app continue
+                print(f"Sauvegarde impossible : {e}", file=sys.stderr)
+        threading.Thread(target=run, daemon=True, name="Backup").start()
 
     def _sync_autostart(self) -> None:
         try:

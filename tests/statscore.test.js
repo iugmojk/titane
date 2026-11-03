@@ -1,0 +1,85 @@
+// Tests des calculs du panneau de statistiques (web/statscore.js). Lancés par tests/test_statscore.py,
+// ou directement : node --test tests/statscore.test.js
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const core = require(path.join(__dirname, "..", "web", "statscore.js"));
+
+const DAY = 86400;
+// Lundi 2 novembre 2026, 20 h (heure locale)
+const T = new Date(2026, 10, 2, 20, 0, 0).getTime() / 1000;
+const match = (o = {}) => ({ res: "W", ranked: true, at: T, start: T - 300, before: 1000, after: 1009, ps: [], gl: [], ...o });
+
+test("bilan : les abandons comptent en défaite", () => {
+  const t = core.tally([match(), match({ res: "L" }), match({ res: "A" }), match({ res: null })]);
+  assert.deepEqual(t, { n: 4, w: 1, l: 2 });
+  assert.equal(core.rate(t), 33);
+  assert.equal(core.rate({ w: 0, l: 0 }), null);
+});
+
+test("sessions : rang de chaque partie, nouvelle session après 45 min", () => {
+  const ms = [match({ start: T, at: T + 300 }), match({ start: T + 400, at: T + 700 }),
+    match({ start: T + 700 + 45 * 60, at: T + 3800 }), match({ start: T + 3900 + 46 * 60, at: T + 7000 })];
+  core.markSessions(ms);
+  assert.deepEqual(ms.map((m) => m.si), [1, 2, 3, 1]);
+});
+
+test("fatigue : la coupure la plus nette, seulement avec assez de parties", () => {
+  const ms = [];
+  for (let s = 0; s < 4; s++) for (let i = 1; i <= 6; i++) ms.push(match({ si: i, res: i <= 3 ? "W" : "L" }));
+  const b = core.fatigueBreak(ms);
+  assert.deepEqual([b.k, b.a, b.b], [3, 100, 0]);
+  assert.equal(core.fatigueBreak(ms.slice(0, 6)), null);
+});
+
+test("écart de MMR : adversaires moins ton équipe, toi compris", () => {
+  const m = match({ before: 1000, ps: [["a", "Pote", 1, 0, 0, 0, 0, 0, 0, 1100], ["b", "X", 0, 0, 0, 0, 0, 0, 0, 1080],
+    ["c", "Y", 0, 0, 0, 0, 0, 0, 0, 1120], [null, "Bot", 0, 0, 0, 0, 0, 0, 0, null]] });
+  assert.equal(core.mmrGap(m), 50);
+  assert.equal(core.mmrGap({ ...m, ranked: false }), null);
+  assert.equal(core.mmrGap({ ...m, ps: [["a", "Pote", 1, 0, 0, 0, 0, 0, 0, null], ...m.ps.slice(1)] }), null);  // coéquipier inconnu
+});
+
+test("scénario : remontée, avance perdue, premier but", () => {
+  // 0-1, 0-2, 1-2, 2-2, 3-2 : mené de 2, remontée
+  const gl = [[10, 0, 0], [50, 0, 0], [90, 1, 1], [120, 0, 1], [200, 0, 1]].map((g) => [...g, 90]);
+  const s = core.scenario(match({ my: 3, opp: 2, gl }));
+  assert.deepEqual([s.first, s.maxDeficit, s.maxLead, s.comeback, s.blown, s.decider], ["them", 2, 1, true, false, "us"]);
+  const lost = core.scenario(match({ res: "L", my: 1, opp: 2, gl: [[5, 1, 1, null], [60, 0, 0, null], [99, 0, 0, null]] }));
+  assert.deepEqual([lost.first, lost.blown, lost.comeback], ["us", true, false]);
+  assert.ok(core.SCENARIOS.find(([l]) => l === "Mené de 2 buts ou plus")[1](s));
+});
+
+test("scénario écarté quand les buts ne font pas le score", () => {
+  assert.equal(core.scenario(match({ my: 2, opp: 0, gl: [[10, 1, 1, 90]] })), null);           // un but manque
+  assert.equal(core.scenario(match({ my: 1, opp: 0, gl: [[10, 1, null, 90]] })), null);        // camp inconnu
+  assert.equal(core.scenario(match({ my: 0, opp: 0, gl: [] })), null);                         // 0-0 : rien à raconter
+});
+
+test("tranche horaire et jour : la nuit compte pour la veille", () => {
+  assert.equal(core.HOUR_BANDS[core.hourBand(match())][2], "18 h – 21 h");
+  assert.equal(core.WEEKDAYS[core.weekday(match())], "Lundi");
+  const late = match({ start: T + 5 * 3600 });  // mardi 1 h
+  assert.equal(core.HOUR_BANDS[core.hourBand(late)][3], "la nuit");
+  assert.equal(core.WEEKDAYS[core.weekday(late)], "Lundi");
+  assert.equal(core.WEEKDAYS[core.weekday(match({ start: T + DAY + 15 * 3600 }))], "Mercredi");
+});
+
+test("groupe : seul, en groupe, partenaires reconnaissables", () => {
+  const mate = (id) => [id, id, 1, 0, 0, 0, 0, 0, 0, null];
+  assert.equal(core.partyKind(match({ pt: null })), null);
+  assert.equal(core.partyKind(match({ pt: 1 })), "solo");
+  assert.equal(core.partyKind(match({ pt: 0 })), "group");
+  assert.deepEqual(core.partyMates(match({ pt: 2, ps: [mate("a")] })), ["a"]);
+  assert.deepEqual(core.partyMates(match({ pt: 0, ps: [mate("a")] })), ["a"]);            // 2v2, taille inconnue
+  assert.deepEqual(core.partyMates(match({ pt: 2, ps: [mate("a"), mate("b")] })), []);    // 3v3 : lequel ?
+  assert.deepEqual(core.partyMates(match({ pt: 3, ps: [mate("a"), mate("b")] })), ["a", "b"]);
+  assert.deepEqual(core.partyMates(match({ pt: 1, ps: [mate("a")] })), []);
+});
+
+test("regroupement : clés null écartées, ordre conservé", () => {
+  const g = core.groupBy([match({ ab: "Mannfield" }), match({ ab: null }), match({ ab: "Neo Tokyo" }), match({ ab: "Mannfield" })], (m) => m.ab);
+  assert.deepEqual([...g.keys()], ["Mannfield", "Neo Tokyo"]);
+  assert.equal(g.get("Mannfield").length, 2);
+});

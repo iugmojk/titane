@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+from .arenas import arena_base, arena_name
 from .ranks import TIER_FAMILY, TIER_NAMES, RankTable, is_ranked, playlist_key, playlist_name
 from .store import Store
 
@@ -89,7 +90,11 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
             "exact": bool(m["mmr_exact"]),
             # Tes stats de la partie ; fg (but le plus rapide) seulement pour les parties récentes
             "sc": m["score"], "g": m["goals"], "as": m["assists"], "sv": m["saves"], "sh": m["shots"],
-            "dm": m["demos"], "fg": m["fastest"], "id": m["id"], "arena": m["arena"],
+            "dm": m["demos"], "fg": m["fastest"], "id": m["id"],
+            # Arène : nom affiché, et arène sans sa variante (nuit, orage…) pour les regrouper
+            "arena": arena_name(m["arena"]), "ab": arena_base(m["arena"]),
+            # Seul (1), en groupe de n, en groupe de taille inconnue (0), inconnu (None)
+            "pt": m["party_size"],
             # Touches de balle, démolitions subies, frappe la plus forte (km/h) : None avant leur mesure
             "tc": m["touches"], "dd": m["demoed"], "hm": _round(m["hit_max"], 1),
             # Ce qui a pu faire laguer la partie (voir lag_reasons) ; None si elle n'a pas été mesurée

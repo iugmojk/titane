@@ -34,6 +34,14 @@ touche ou un bouton de manette, historique.
      de toutes les stats ; elles sont marquées « LAG » dans les listes.
    - **Tes coéquipiers** : bilan avec chaque coéquipier d'au moins 3 parties, écart avec ton taux habituel et
      MMR gagné ou perdu ensemble.
+   - **Scénario des parties** : remontées et avances perdues, taux de victoires quand tu marques ou encaisses
+     le premier, quand tu es mené ou devant d'un ou deux buts. Seules comptent les parties dont tous les buts
+     sont connus (pas une partie rejointe en cours).
+   - **Seul ou en groupe** : bilan et MMR seul ou en groupe (lu dans `Launch.log` à chaque recherche, mesuré
+     depuis cette version), puis avec chaque partenaire de groupe quand le groupe forme toute ton équipe.
+   - **Quand tu joues le mieux** : taux de victoires par tranche horaire et par jour (après minuit, la soirée
+     compte pour la veille).
+   - **Par arène** : taux de victoires par arène, variantes (nuit, orage…) regroupées.
    **Statistiques dans le navigateur** ouvre le même panneau sur `http://127.0.0.1:8791/`
    (port réglable : `stats_port` dans la configuration), relu à chaque retour sur l'onglet.
    Il n'écoute que ce PC : aucun autre appareil ni site ne peut le lire.
@@ -271,6 +279,10 @@ Un logo manquant est remplacé par le badge dessiné.
 `%APPDATA%\RLOverlay\config.json`, modifiée par la fenêtre de paramètres. Une config d'une version
 précédente est migrée automatiquement (choix conservés).
 
+**Sauvegardes.** Chaque jour où l'app tourne, une copie de `history.db` part dans
+`%APPDATA%\RLOverlay\backups\history-AAAA-MM-JJ.db` ; les 7 dernières sont gardées, rien ne quitte le PC. Pour
+restaurer : quitter RLOverlay, copier la sauvegarde voulue à la place de `history.db`, relancer.
+
 - **Seuils de rangs** : estimations communautaires 2026 pour le 2v2, ajustables dans
   `%APPDATA%\RLOverlay\ranks.json` : `{"2v2": [min Bronze I, …, min SSL]}`.
 
@@ -291,7 +303,9 @@ précédente est migrée automatiquement (choix conservés).
 .venv\Scripts\python -m http.server 8790 --bind 127.0.0.1   # puis http://localhost:8790/web/overlay.html?demo&icons
 ```
 
-Le panneau de statistiques a la même démo : `http://localhost:8790/web/stats.html?demo&icons`.
+Le panneau de statistiques a la même démo : `http://localhost:8790/web/stats.html?demo&icons`. Ses calculs
+(sans affichage) sont dans `web/statscore.js`, testés par `tests/statscore.test.js` avec Node.js : la suite
+Python les lance si `node` est installé, sinon ce test est sauté.
 
 Le moteur (`rloverlay/engine/`) est en trois parties : `core.py` (état partagé, log, serveur MMR, session),
 `match.py` (match en cours) et `view.py` (ce qu'affichent les overlays). La fenêtre des paramètres

@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import APP_NAME, __version__
+from .arenas import arena_name
 from .ranks import RankTable, is_ranked, playlist_key, playlist_name
 from .stats import build_stats
 from .store import Store
@@ -20,6 +21,7 @@ from .store import Store
 FORMAT = "rloverlay-export"
 VERSION = 1
 RESULTS = {"W": "win", "L": "loss", "A": "quit"}
+PARTY = {1: "solo", 0: "group"}
 STAT_KEYS = ("score", "goals", "assists", "saves", "shots", "demos", "touches", "demoed", "hit_max_kmh")
 ROW_LISTS = ("matches", "mmr_history", "pings")  # une entrée par ligne : compact et lisible
 
@@ -33,6 +35,8 @@ NOTES = [
     "null si la fin n'a pas été vue. ranked = partie classée. duration_s = durée réelle, prolongation comprise.",
     "mmr_before / mmr_after : MMR du mode avant et après la partie ; mmr_exact = false quand mmr_after est une "
     "estimation de l'overlay (la vraie valeur n'a pas été relue). Le MMR casual n'a pas de rang.",
+    "party : solo = recherche lancée seul, group = en groupe ; null pour les parties d'avant cette mesure ou "
+    "sans recherche (partie privée). arena : nom de la carte, variante entre parenthèses.",
     "rank : rang déduit du MMR avec des seuils communautaires estimés, donc approximatif près d'une frontière.",
     "me : tes stats de match (score, buts, passes, arrêts, tirs, démolitions). teammates / opponents : pseudo et "
     "stats des autres joueurs, mmr quand un serveur MMR externe l'a donné ; bot = joueur contrôlé par le jeu.",
@@ -78,7 +82,8 @@ def build_export(store: Store, ranks: RankTable) -> dict:
         entry = {
             "id": m["id"], "account": names.get(m["account_id"], m["account_id"]), "mode": playlist_name(pl),
             "ranked": bool(m["ranked"]), "start": _iso(start), "end": _iso(end),
-            "duration_s": round(end - start) if start and end else None, "arena": m["arena"],
+            "duration_s": round(end - start) if start and end else None, "arena": arena_name(m["arena"]),
+            "party": PARTY.get(m["party_size"], "group") if m["party_size"] is not None else None,
             "result": RESULTS.get(m["result"]), "score_my_team": m["score_my"], "score_opponents": m["score_opp"],
             "overtime": bool(m["overtime"]), "mmr_before": _num(before), "mmr_after": _num(after),
             "mmr_change": _num(after - before) if before is not None and after is not None else None,

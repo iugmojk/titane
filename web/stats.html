@@ -110,6 +110,8 @@
   .stat-row .track b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: rgba(255,255,255,.55); }
   .stat-row .rt { text-align: right; font-size: 12px; color: var(--muted); }
   .stat-row.few { opacity: .45; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; }
+  .cols2 h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
   .note { font-size: 12.5px; color: var(--muted); margin-top: 12px; line-height: 1.45; }
   .note b { color: var(--text); }
   .lagtag { font-size: 9px; font-weight: 800; letter-spacing: .05em; color: #fbbf24; border: 1px solid rgba(251,191,36,.45);
@@ -203,7 +205,7 @@
 
   @media (max-width: 980px) {
     .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grid2, .people { grid-template-columns: 1fr; }
+    .grid2, .people, .cols2 { grid-template-columns: 1fr; }
     .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filters { align-items: flex-start; }
   }
@@ -248,6 +250,12 @@
     <section class="card"><header><h2>Face à tes adversaires</h2><span class="sub" id="gap-sub"></span></header><div id="gap"></div></section>
     <section class="card"><header><h2>Au fil de la session</h2><span class="sub" id="fatigue-sub"></span></header><div id="fatigue"></div></section>
   </div>
+  <div class="grid2">
+    <section class="card"><header><h2>Scénario des parties</h2><span class="sub" id="scen-sub"></span></header><div id="scen"></div></section>
+    <section class="card"><header><h2>Seul ou en groupe</h2><span class="sub" id="party-sub"></span></header><div id="party"></div></section>
+  </div>
+  <section class="card"><header><h2>Quand tu joues le mieux</h2><span class="sub" id="when-sub"></span></header><div id="when"></div></section>
+  <section class="card"><header><h2>Par arène</h2><span class="sub" id="arenas-sub"></span></header><div id="arenas"></div></section>
   <section class="card"><header><h2>Lag et résultats</h2><span class="sub" id="lag-sub"></span></header><div id="lag"></div></section>
   <section class="card"><header><h2>Tes coéquipiers</h2><span class="sub" id="mates-sub"></span></header><div id="mates"></div></section>
   <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub" id="people-sub"></span>
@@ -259,6 +267,7 @@
   <div id="sheet-body"></div>
 </dialog>
 <script src="common.js"></script>
+<script src="statscore.js"></script>
 <script>
 "use strict";
 /* Panneau de statistiques. Python envoie tout l'historique (window.rlStats) ; les filtres se font ici. */
@@ -278,12 +287,8 @@ const hhmm = (ts) => { const d = new Date(ts * 1000); return `${pad2(d.getHours(
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 const duration = (sec) => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad2(m % 60)}`; };
 const mmrText = (v, approx) => v == null ? "—" : `${approx ? '<span class="approx">≈</span>' : ""}${fmt(v)}`;
-const isLoss = (m) => m.res === "L" || m.res === "A";
 const rankText = (r) => r ? `${esc(r.name)}${r.division ? " · div " + r.division : ""}` : "";
 const one = (n) => n == null ? "—" : n.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const avgOf = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-const tally = (ms) => ({ n: ms.length, w: ms.filter((m) => m.res === "W").length, l: ms.filter(isLoss).length });
-const rate = (t) => t.w + t.l ? Math.round(t.w / (t.w + t.l) * 100) : null;
 const record = (t) => `<span class="w">${t.w}V</span>-<span class="l">${t.l}D</span>`;
 function ago(ts) {
   const d = Math.round((dateOf(keyOf(new Date())) - dateOf(keyOf(new Date(ts * 1000)))) / (DAY * 1000));
@@ -292,12 +297,9 @@ function ago(ts) {
 
 let MATCHES = new Map();  // id -> partie
 let PEOPLE = new Map();   // id joueur -> { id, name, names, platform, seen: [{ m, r }] }, du plus ancien au plus récent
-const SESSION_GAP = 45 * 60;  // deux parties plus espacées que ça : nouvelle session
 function indexData() {
   MATCHES = new Map(S.matches.map((m) => [m.id, m]));
-  // Rang de chaque partie dans sa session (1 = première), tous modes confondus
-  let prev = null;
-  for (const m of S.matches) { m.si = prev && (m.start || m.at) - prev.at <= SESSION_GAP ? prev.si + 1 : 1; prev = m; }
+  markSessions(S.matches);  // rang de chaque partie dans sa session, tous modes confondus
   PEOPLE = new Map();
   for (const m of S.matches) for (const r of (m.ps || [])) {
     if (!r[0]) continue;  // bot
@@ -321,8 +323,6 @@ function periodStart() {
   return d.getTime() / 1000;
 }
 const inMode = (m) => ui.mode == null || m.pl === ui.mode;
-/* Partie perturbée par le lag (voir lag_reasons côté Python) ; une partie non mesurée ne l'est pas */
-const isLaggy = (m) => !!(m.lag && m.lag.length);
 function inPeriod() { const t0 = periodStart(); return S.matches.filter((m) => inMode(m) && m.at >= t0); }
 function filtered() { return inPeriod().filter((m) => !ui.clean || !isLaggy(m)); }
 
@@ -615,19 +615,8 @@ function rateRow(label, ms, ref, extra = "", min = 5) {
     <span>${label}</span><span class="track"><i class="${cls}" style="width:${r ?? 0}%"></i>${ref == null ? "" : `<b style="left:${ref}%"></b>`}</span>
     <span class="rt"><b class="num">${r == null ? "—" : r + " %"}</b> · ${plural(ms.length, "partie", "parties")}${extra}</span></div>`;
 }
-const avgDelta = (ms) => avgOf(ms.map((m) => m.ranked && m.before != null && m.after != null ? m.after - m.before : null));
 const deltaText = (d) => d == null ? "" : ` · <span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${sign(d)}</span>`;
 
-/* Écart de MMR entre les adversaires et ton équipe (toi compris). Parties classées seulement : le MMR des autres
-   joueurs est celui du mode joué, comparable au tien. null si un coéquipier ou tous les adversaires sont inconnus. */
-function mmrGap(m) {
-  if (!m.ranked || m.before == null || !m.ps) return null;
-  const mates = m.ps.filter((r) => r[2] === 1), opp = m.ps.filter((r) => r[2] === 0 && r[9] != null).map((r) => r[9]);
-  if (!opp.length || mates.some((r) => r[9] == null)) return null;
-  return avgOf(opp) - avgOf([m.before, ...mates.map((r) => r[9])]);
-}
-const GAP_BANDS = [[50, Infinity, "Bien plus forts"], [15, 50, "Plus forts"], [-15, 15, "À ta hauteur"],
-  [-50, -15, "Plus faibles"], [-Infinity, -50, "Bien plus faibles"]];
 function renderGap() {
   const F = filtered(), rated = F.map((m) => [m, mmrGap(m)]).filter(([, g]) => g != null);
   $("gap-sub").textContent = rated.length ? `${plural(rated.length, "partie classée", "parties classées")} avec le MMR des adversaires` : "";
@@ -651,7 +640,6 @@ function renderGap() {
 }
 
 /* Fatigue : taux de victoires selon le rang de la partie dans la session */
-const FATIGUE_BANDS = [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 7], [8, 10], [11, Infinity]];
 function renderFatigue() {
   const F = filtered();
   $("fatigue-sub").textContent = F.length ? "une session = parties espacées de moins de 45 min" : "";
@@ -662,15 +650,7 @@ function renderFatigue() {
     const lbl = lo === hi ? `${lo}${lo === 1 ? "re" : "e"} partie` : hi === Infinity ? `${lo}e et plus` : `${lo}e à ${hi}e`;
     return ms.length ? rateRow(lbl, ms, ref, deltaText(avgDelta(ms))) : "";
   }).join("");
-  // Coupure la plus nette : avant / après la k-ième partie, avec assez de parties de chaque côté
-  let best = null;
-  for (let k = 2; k <= 12; k++) {
-    const a = F.filter((m) => m.si <= k), b = F.filter((m) => m.si > k);
-    if (a.length < 8 || b.length < 8) continue;
-    const ra = rate(tally(a)), rb = rate(tally(b));
-    if (ra == null || rb == null) continue;
-    if (!best || ra - rb > best.drop) best = { k, drop: ra - rb, a: ra, b: rb, n: b.length };
-  }
+  const best = fatigueBreak(F);
   const note = best && best.drop >= 6
     ? `À partir de ta <b>${best.k + 1}e partie</b> d'une session, tu gagnes <b>${best.b} %</b> de tes parties, contre <b>${best.a} %</b> avant (${plural(best.n, "partie", "parties")} au-delà). Des sessions de ${best.k} parties semblent te réussir le mieux.`
     : "Pas de baisse nette au fil de tes sessions sur cette période : la fatigue ne semble pas peser sur tes résultats.";
@@ -698,6 +678,85 @@ function renderLag() {
       <div class="tile"><strong class="${dl != null && dc != null ? (dl - dc < 0 ? "down" : "up") : ""}">${dl != null && dc != null ? sign(dl - dc) : "—"}</strong><span>MMR par partie perturbée</span><small>par rapport à une partie propre (classées)</small></div></div>
     ${rows ? `<div class="rows" style="margin-top:12px">${rows}</div>` : ""}
     <div class="note">Perturbée : au moins 3 figeages ou un figeage d'une demi-seconde, une coupure, plus de 5 % de pings perdus ou une gigue de 15 ms vers internet, ou un ping de matchmaking 30 ms au-dessus de ton habituel.</div>`;
+}
+
+/* Meilleure et pire tranche (au moins `min` parties), pour une phrase de conclusion */
+function extremes(groups, min = 5) {
+  const ok = [...groups].map(([k, ms]) => [k, ms, rate(tally(ms))]).filter(([, ms, r]) => ms.length >= min && r != null);
+  if (ok.length < 2) return null;
+  ok.sort((a, b) => b[2] - a[2]);
+  return { best: ok[0], worst: ok[ok.length - 1] };
+}
+
+/* Scénario : ce que deviennent tes parties selon le déroulé du score */
+function renderScenario() {
+  const F = filtered(), told = F.map((m) => [m, scenario(m)]).filter(([, s]) => s);
+  $("scen-sub").textContent = told.length ? `${plural(told.length, "partie", "parties")} dont tous les buts sont connus` : "";
+  if (told.length < 5) { $("scen").innerHTML = `<div class="empty">Pas assez de parties avec tous leurs buts sur cette période.</div>`; return; }
+  const ref = rate(tally(told.map(([m]) => m)));
+  const rows = SCENARIOS.map(([lbl, test]) => {
+    const ms = told.filter(([, s]) => test(s)).map(([m]) => m);
+    return ms.length ? rateRow(lbl, ms, ref, deltaText(avgDelta(ms))) : "";
+  }).join("");
+  const behind = told.filter(([, s]) => s.maxDeficit >= 1), ahead = told.filter(([, s]) => s.maxLead >= 1);
+  const comebacks = behind.filter(([, s]) => s.comeback).length, blown = ahead.filter(([, s]) => s.blown).length;
+  const pct = (n, d) => d ? `${Math.round(n / d * 100)} %` : "—";
+  $("scen").innerHTML = `<div class="tiles" style="margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="tile"><strong class="up">${comebacks}</strong><span>remontées</span><small>${pct(comebacks, behind.length)} des parties où tu as été mené</small></div>
+      <div class="tile"><strong class="down">${blown}</strong><span>avances perdues</span><small>${pct(blown, ahead.length)} des parties où tu as mené</small></div></div>
+    <div class="rows" style="margin-top:12px">${rows}</div>
+    <div class="note">Taux de victoires selon le déroulé du score ; repère blanc : ton taux sur ces parties (${ref ?? "—"} %). Les parties rejointes en cours ou dont un but manque sont écartées.</div>`;
+}
+
+/* Moments : tranche horaire et jour de la semaine (après minuit, la soirée compte pour la veille) */
+function renderWhen() {
+  const F = filtered();
+  $("when-sub").textContent = F.length ? "heure du coup d'envoi · après minuit, la soirée compte pour la veille" : "";
+  if (F.length < 10) { $("when").innerHTML = `<div class="empty">Pas assez de parties sur cette période.</div>`; return; }
+  const ref = rate(tally(F));
+  const hours = groupBy(F, hourBand), days = groupBy(F, weekday);
+  const rowsOf = (groups, labels) => labels.map((lbl, i) => groups.has(i) ? rateRow(lbl, groups.get(i), ref, deltaText(avgDelta(groups.get(i)))) : "").join("");
+  const ex = extremes(new Map([...hours].map(([i, ms]) => [HOUR_BANDS[i][3], ms]))),
+    exd = extremes(new Map([...days].map(([i, ms]) => [`le ${WEEKDAYS[i].toLowerCase()}`, ms])));
+  const say = (e) => e && e.best[2] - e.worst[2] >= 8
+    ? `Tu gagnes le plus <b>${e.best[0]}</b> (${e.best[2]} %), le moins <b>${e.worst[0]}</b> (${e.worst[2]} %).` : "";
+  const note = [say(ex), say(exd)].filter(Boolean).join(" ")
+    || "Pas d'écart net selon l'heure ou le jour sur cette période.";
+  $("when").innerHTML = `<div class="cols2"><div><h3>Selon l'heure</h3><div class="rows">${rowsOf(hours, HOUR_BANDS.map((b) => b[2]))}</div></div>
+    <div><h3>Selon le jour</h3><div class="rows">${rowsOf(days, WEEKDAYS)}</div></div></div><div class="note">${note}</div>`;
+}
+
+/* Arènes : variantes (nuit, orage…) regroupées sous le nom de l'arène */
+function renderArenas() {
+  const F = filtered(), groups = groupBy(F, (m) => m.ab || null);
+  $("arenas-sub").textContent = groups.size ? `${plural(groups.size, "arène", "arènes")} · variantes regroupées · en grisé : moins de 5 parties` : "";
+  if (!groups.size) { $("arenas").innerHTML = `<div class="empty">Aucune arène connue sur cette période.</div>`; return; }
+  const ref = rate(tally(F));
+  const list = [...groups].sort((a, b) => b[1].length - a[1].length);
+  const half = Math.ceil(list.length / 2);
+  const col = (part) => `<div class="rows">${part.map(([name, ms]) => rateRow(esc(name), ms, ref, deltaText(avgDelta(ms)))).join("")}</div>`;
+  const ex = extremes(groups);
+  const note = ex && ex.best[2] - ex.worst[2] >= 10
+    ? `Ta meilleure arène : <b>${esc(ex.best[0])}</b> (${ex.best[2]} % sur ${ex.best[1].length} parties), la moins bonne : <b>${esc(ex.worst[0])}</b> (${ex.worst[2]} % sur ${ex.worst[1].length}).`
+    : "Pas d'écart net entre les arènes jouées au moins 5 fois.";
+  $("arenas").innerHTML = `<div class="cols2">${col(list.slice(0, half))}${col(list.slice(half))}</div><div class="note">${note}</div>`;
+}
+
+/* Seul ou en groupe, et avec quels partenaires de groupe */
+function renderParty() {
+  const F = filtered(), known = F.filter((m) => partyKind(m));
+  $("party-sub").textContent = known.length ? `${plural(known.length, "partie", "parties")} où l'app sait si tu étais en groupe` : "";
+  if (!known.length) { $("party").innerHTML = `<div class="empty">Pas encore de partie où l'app sait si tu étais en groupe : c'est mesuré à chaque recherche depuis cette version.</div>`; return; }
+  const ref = rate(tally(known)), solo = known.filter((m) => partyKind(m) === "solo"), group = known.filter((m) => partyKind(m) === "group");
+  const tile = (ms, lbl) => { const r = rate(tally(ms)), d = avgDelta(ms);
+    return `<div class="tile"><strong>${r == null ? "—" : r + " %"}</strong><span>${lbl} · ${plural(ms.length, "partie", "parties")}</span><small>${ms.length ? `${tally(ms).w}V – ${tally(ms).l}D${d == null ? "" : ` · ${sign(d)} MMR par partie classée`}` : "&nbsp;"}</small></div>`; };
+  const partners = new Map();
+  for (const m of group) for (const id of partyMates(m)) { if (!partners.has(id)) partners.set(id, []); partners.get(id).push(m); }
+  const rows = [...partners].filter(([, ms]) => ms.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 8)
+    .map(([id, ms]) => { const p = PEOPLE.get(id); return rateRow(p ? `<button class="link" data-player="${esc(id)}">${platTag(p, "pf")}${esc(p.name)}</button>` : esc(id), ms, ref, deltaText(avgDelta(ms)), 3); }).join("");
+  $("party").innerHTML = `<div class="tiles" style="margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))">${tile(solo, "seul")}${tile(group, "en groupe")}</div>
+    ${rows ? `<h3 style="font-size:12px;color:var(--muted);font-weight:600;margin:12px 0 4px">Avec tes partenaires de groupe</h3><div class="rows">${rows}</div>` : ""}
+    <div class="note">Seul ou en groupe : lu dans le log du jeu à chaque recherche. Partenaires : quand le groupe forme toute ton équipe (en 3v3 à deux, l'app ne sait pas lequel des deux coéquipiers est avec toi).</div>`;
 }
 
 /* Coéquipiers réguliers : ton bilan avec chacun face à ton bilan habituel */
@@ -902,7 +961,12 @@ function matchSheet(id) {
   const res = { W: "Victoire", L: "Défaite", A: "Abandon" }[m.res] || "Résultat inconnu";
   const shares = m.g != null && m.my ? `<span class="chip">tu as participé à <b>${Math.min(100, Math.round(((m.g || 0) + (m.as || 0)) / m.my * 100))} %</b> des buts de ton équipe</span>` : "";
   const gap = mmrGap(m);
-  const extra = (gap == null ? "" : `<span class="chip">adversaires <b>${sign(gap)}</b> MMR en moyenne face à ton équipe</span>`)
+  const sc = scenario(m), pk = partyKind(m);
+  const byGoals = (n) => n === 1 ? "d'un but" : `de <b>${n}</b> buts`;
+  const story = !sc ? "" : sc.comeback ? `remontée après avoir été mené ${byGoals(sc.maxDeficit)}` : sc.blown ? `perdue après avoir mené ${byGoals(sc.maxLead)}`
+    : `${sc.first === "us" ? "premier but pour ton équipe" : "premier but encaissé"}`;
+  const extra = (story ? `<span class="chip">${story}</span>` : "") + (pk ? `<span class="chip">${pk === "solo" ? "seul" : "en groupe"}</span>` : "")
+    + (gap == null ? "" : `<span class="chip">adversaires <b>${sign(gap)}</b> MMR en moyenne face à ton équipe</span>`)
     + (m.hm != null ? `<span class="chip">ta frappe la plus forte <b>${fmt(m.hm)} km/h</b></span>` : "")
     + (m.lag == null ? "" : isLaggy(m) ? `<span class="chip">lag : <b>${esc(lagText(m))}</b></span>` : `<span class="chip">aucun lag mesuré</span>`);
   return `<div class="sh-head"><span class="res big ${m.res || ""}">${res}</span>
@@ -964,7 +1028,7 @@ $("day-all").onclick = () => {
 function render() {
   if (!S) return;
   renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
-  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderPeople(); renderDay();
+  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderPeople(); renderDay();
 }
 
 window.rlStats = (data) => {
@@ -1040,7 +1104,10 @@ function demoData() {
       gl.sort((x, y) => x[0] - y[0]);
       matches.push({ id: ++mid, at, d: keyOf(new Date(at * 1000)), start: Math.round(start), pl, ranked, res: rnd() < .02 ? "A" : win ? "W" : "L", my, opp, ot, before, after, exact,
         g, as: Math.floor(rnd() * 2), sv: Math.floor(rnd() * 4), sh, dm: Math.floor(rnd() * 2), sc: 100 * g + 50 * sh + Math.round(rnd() * 200), fg,
-        arena: ["DFH Stadium", "Mannfield", "Champions Field", "Utopia Coliseum"][Math.floor(rnd() * 4)], ps, gl,
+        ...(([a, b]) => ({ arena: a, ab: b }))([["DFH Stadium", "DFH Stadium"], ["Mannfield (nuit)", "Mannfield"], ["Mannfield", "Mannfield"],
+          ["Champions Field (jour)", "Champions Field"], ["Utopia Coliseum", "Utopia Coliseum"], ["Neo Tokyo (arcade)", "Neo Tokyo"],
+          ["Urban Central (aube)", "Urban Central"]][Math.floor(rnd() * 7)]), ps, gl,
+        pt: mid < 80 ? null : pl === 10 ? 1 : rnd() < .35 ? SIZE[pl] : 1,
         tc: mid > 120 ? 8 + Math.floor(rnd() * 25) : null, dd: mid > 120 ? Math.floor(rnd() * 3) : null, hm: mid > 120 ? Math.round(80 + rnd() * 75) : null,
         lag: mid < 60 ? null : rnd() < (win ? .1 : .3) ? [["figeages"], ["reseau"], ["coupure"], ["ping"], ["figeages", "reseau"]][Math.floor(rnd() * 5)] : [] });
       (points[pl] = points[pl] || []).push([at + 40, after, exact ? 0 : 1]);
