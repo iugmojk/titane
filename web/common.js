@@ -2,7 +2,8 @@
 /* Commun à overlay.html et stats.html : petites aides d'affichage et badge de rang. */
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n == null ? "—" : Math.round(n).toLocaleString("fr-FR");
-const sign = (n) => n == null ? "" : (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(Math.round(n));
+// Arrondi d'abord : −0,3 s'écrit ±0, pas −0
+const sign = (n) => { if (n == null) return ""; const r = Math.round(n); return (r > 0 ? "+" : r < 0 ? "−" : "±") + Math.abs(r); };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const PLATFORMS = { epic: "Epic", steam: "Steam", psn: "PS", xbox: "Xbox", switch: "Switch" };
 const platTag = (r, cls) => PLATFORMS[r.platform] ? `<span class="${cls}">${PLATFORMS[r.platform]}</span>` : "";

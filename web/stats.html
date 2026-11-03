@@ -102,6 +102,20 @@
   .mode-row .track i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
   .mode-row .rt { text-align: right; font-size: 12px; color: var(--muted); }
 
+  /* Lignes à barre : taux de victoires par tranche, avec un repère à ton taux habituel */
+  .stat-row { display: grid; grid-template-columns: 150px 1fr 150px; gap: 12px; align-items: center; padding: 5px 6px; font-size: 13px; }
+  .stat-row .track { position: relative; height: 8px; border-radius: 4px; background: rgba(255,255,255,.05); }
+  .stat-row .track i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+  .stat-row .track i.up { background: var(--win); } .stat-row .track i.down { background: var(--loss); }
+  .stat-row .track b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: rgba(255,255,255,.55); }
+  .stat-row .rt { text-align: right; font-size: 12px; color: var(--muted); }
+  .stat-row.few { opacity: .45; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 12px; line-height: 1.45; }
+  .note b { color: var(--text); }
+  .lagtag { font-size: 9px; font-weight: 800; letter-spacing: .05em; color: #fbbf24; border: 1px solid rgba(251,191,36,.45);
+            border-radius: 3px; padding: 0 3px; margin-left: 6px; vertical-align: 1px; }
+  .board td.nm .link { font-family: var(--ui); }
+
   .people { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .people h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
   .people .hits { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
@@ -200,6 +214,7 @@
     .dm .match { grid-template-columns: 58px 1fr 30px 64px 56px; }
     .dm-body { padding-left: 4px; }
     .match .mmr { display: none; }
+    .stat-row { grid-template-columns: 96px 1fr 104px; }
     #sheet-body { padding: 14px 16px 18px; }
     .people .hits { grid-template-columns: 1fr; }
   }
@@ -209,7 +224,7 @@
 <main>
   <div class="top">
     <div><div class="eyebrow">RLOVERLAY · STATISTIQUES</div><h1>Ton historique</h1><div id="who">Chargement…</div></div>
-    <div class="filters"><div class="seg" id="modes"></div><div class="seg" id="periods"></div></div>
+    <div class="filters"><div class="seg" id="modes"></div><div class="seg" id="periods"></div><div class="seg" id="lagf"></div></div>
   </div>
   <section class="kpis" id="kpis"></section>
   <section class="card">
@@ -229,6 +244,12 @@
     <section class="card"><header><h2>Par mode</h2><span class="sub" id="modes-sub"></span></header><div class="rows" id="mode-rows"></div></section>
   </div>
   <section class="card"><header><h2>Tes stats par partie</h2><span class="sub" id="perf-sub"></span></header><div class="tiles" id="perf" style="margin-top:0"></div></section>
+  <div class="grid2">
+    <section class="card"><header><h2>Face à tes adversaires</h2><span class="sub" id="gap-sub"></span></header><div id="gap"></div></section>
+    <section class="card"><header><h2>Au fil de la session</h2><span class="sub" id="fatigue-sub"></span></header><div id="fatigue"></div></section>
+  </div>
+  <section class="card"><header><h2>Lag et résultats</h2><span class="sub" id="lag-sub"></span></header><div id="lag"></div></section>
+  <section class="card"><header><h2>Tes coéquipiers</h2><span class="sub" id="mates-sub"></span></header><div id="mates"></div></section>
   <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub" id="people-sub"></span>
     <input type="search" id="psearch" placeholder="Chercher un joueur…" aria-label="Chercher un joueur"></header><div class="people" id="people"></div></section>
   <footer id="foot"></footer>
@@ -246,7 +267,7 @@ const PERIODS = [[7, "7 j"], [30, "30 j"], [90, "90 j"], [0, "Tout"]];
 const DIVISION_STARTS = [0, 0.16, 0.43, 0.72], DIVISIONS = ["I", "II", "III", "IV"];
 const DAY = 86400;
 let S = null;                       // données reçues
-const ui = { mode: null, period: 30, day: null, open: new Set() };  // open : parties dépliées du jour
+const ui = { mode: null, period: 30, day: null, open: new Set(), clean: false };  // open : parties dépliées du jour ; clean : sans les parties perturbées
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const keyOf = (date) => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -271,8 +292,12 @@ function ago(ts) {
 
 let MATCHES = new Map();  // id -> partie
 let PEOPLE = new Map();   // id joueur -> { id, name, names, platform, seen: [{ m, r }] }, du plus ancien au plus récent
+const SESSION_GAP = 45 * 60;  // deux parties plus espacées que ça : nouvelle session
 function indexData() {
   MATCHES = new Map(S.matches.map((m) => [m.id, m]));
+  // Rang de chaque partie dans sa session (1 = première), tous modes confondus
+  let prev = null;
+  for (const m of S.matches) { m.si = prev && (m.start || m.at) - prev.at <= SESSION_GAP ? prev.si + 1 : 1; prev = m; }
   PEOPLE = new Map();
   for (const m of S.matches) for (const r of (m.ps || [])) {
     if (!r[0]) continue;  // bot
@@ -296,16 +321,21 @@ function periodStart() {
   return d.getTime() / 1000;
 }
 const inMode = (m) => ui.mode == null || m.pl === ui.mode;
-function filtered() { const t0 = periodStart(); return S.matches.filter((m) => inMode(m) && m.at >= t0); }
+/* Partie perturbée par le lag (voir lag_reasons côté Python) ; une partie non mesurée ne l'est pas */
+const isLaggy = (m) => !!(m.lag && m.lag.length);
+function inPeriod() { const t0 = periodStart(); return S.matches.filter((m) => inMode(m) && m.at >= t0); }
+function filtered() { return inPeriod().filter((m) => !ui.clean || !isLaggy(m)); }
 
 /* --------------------------------------------------------------------------- en-tête, filtres -- */
 function renderFilters() {
   const modes = [[null, "Tous"], ...S.modes.map((m) => [m.id, m.name])];
   $("modes").innerHTML = modes.map(([id, name]) => `<button data-mode="${id}" class="${ui.mode === id ? "on" : ""}">${esc(name)}</button>`).join("");
   $("periods").innerHTML = PERIODS.map(([d, n]) => `<button data-period="${d}" class="${ui.period === d ? "on" : ""}">${n}</button>`).join("");
+  $("lagf").innerHTML = [[0, "Toutes les parties"], [1, "Sans lag"]].map(([v, n]) =>
+    `<button data-clean="${v}" class="${+ui.clean === v ? "on" : ""}"${v ? ' title="Écarte les parties perturbées : figeages, coupure, réseau instable ou ping élevé"' : ""}>${n}</button>`).join("");
 }
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-mode],[data-period],[data-day],[data-player],[data-match],[data-expand]");
+  const b = e.target.closest("[data-mode],[data-period],[data-clean],[data-day],[data-player],[data-match],[data-expand]");
   if (!b) return;
   if (b.dataset.expand !== undefined) { const id = Number(b.dataset.expand); ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); renderDay(); return; }
   if (b.dataset.player !== undefined) { openSheet("player", b.dataset.player); return; }
@@ -313,6 +343,7 @@ document.addEventListener("click", (e) => {
   if ($("sheet").open) $("sheet").close();
   if (b.dataset.mode !== undefined) { ui.mode = b.dataset.mode === "null" ? null : Number(b.dataset.mode); ui.day = null; }
   if (b.dataset.period !== undefined) ui.period = Number(b.dataset.period);
+  if (b.dataset.clean !== undefined) ui.clean = b.dataset.clean === "1";
   if (b.dataset.day !== undefined) {
     if (ui.day !== b.dataset.day) ui.open.clear();
     ui.day = b.dataset.day; renderHeat(); renderDay(); $("day-card").scrollIntoView({ behavior: "smooth", block: "nearest" }); return;
@@ -335,7 +366,7 @@ function renderKpis() {
   // Période précédente de même durée, pour comparer le volume de jeu
   let cmp = "";
   if (ui.period) {
-    const t0 = periodStart(), prev = S.matches.filter((m) => inMode(m) && m.at >= t0 - ui.period * DAY && m.at < t0).length;
+    const t0 = periodStart(), prev = S.matches.filter((m) => inMode(m) && m.at >= t0 - ui.period * DAY && m.at < t0 && (!ui.clean || !isLaggy(m))).length;
     if (prev) { const pct = Math.round((F.length - prev) / prev * 100); cmp = `<span class="${pct > 0 ? "up" : pct < 0 ? "down" : ""}">${pct > 0 ? "+" : ""}${pct} %</span> vs ${ui.period} j d'avant`; }
     else cmp = F.length ? "rien la période d'avant" : "";
   }
@@ -538,6 +569,12 @@ function renderPerf() {
   const all = S.matches.filter((m) => inMode(m) && m.fg != null);
   const best = all.reduce((a, m) => (!a || m.fg > a.fg ? m : a), null);
   const fast = F.filter((m) => m.fg != null);
+  // Mesurés depuis peu : touches, démolitions subies, frappes (les moyennes ne portent que sur ces parties)
+  const T = F.filter((m) => m.tc != null), H = F.filter((m) => m.hm != null);
+  const splitOf = (ms, k) => { const w = ms.filter((m) => m.res === "W"), l = ms.filter(isLoss); return w.length && l.length ? `${one(avg(w, k))} en victoire · ${one(avg(l, k))} en défaite` : ""; };
+  const hit = S.matches.filter((m) => inMode(m) && m.hm != null).reduce((a, m) => (!a || m.hm > a.hm ? m : a), null);
+  const shares = T.map((m) => { const ms = (m.ps || []).filter((r) => r[2] === 1); return ms.every((r) => r[10] != null) ? m.tc / Math.max(1, m.tc + ms.reduce((t, r) => t + r[10], 0)) : null; });
+  const share = avgOf(shares);
   $("perf").innerHTML =
     tile(one(avg(F, "g")), "buts par partie", split("g")) +
     tile(one(avg(F, "as")), "passes décisives", split("as")) +
@@ -546,6 +583,12 @@ function renderPerf() {
     tile(shots ? `${Math.round(goals / shots * 100)} %` : "—", "tirs transformés", `${plural(goals, "but", "buts")} sur ${plural(shots, "tir", "tirs")}`) +
     tile(one(avg(F, "dm")), "démolitions par partie", split("dm")) +
     tile(fmt(avg(F, "sc")), "score moyen", split("sc", fmt)) +
+    tile(one(avg(T, "tc")), "touches de balle", T.length ? splitOf(T, "tc") : "pas encore mesurées") +
+    tile(share == null ? "—" : `${Math.round(share * 100)} %`, "des touches de ton équipe", share == null ? "pas encore mesurées" : "en moyenne, coéquipiers compris") +
+    tile(one(avg(T, "dd")), "démolitions subies", T.length ? splitOf(T, "dd") : "pas encore mesurées") +
+    tile(hit ? `${fmt(hit.hm)} km/h` : "—", "frappe la plus forte",
+      hit ? `${dayLabel(hit.d, { day: "numeric", month: "long" })}${H.length ? ` · ${fmt(avg(H, "hm"))} km/h en moyenne` : ""}` : "pas encore mesurée",
+      hit ? ` data-match="${hit.id}" title="Voir la partie"` : "") +
     tile(best ? `${fmt(best.fg)} km/h` : "—", "but le plus rapide",
       best ? `${dayLabel(best.d, { day: "numeric", month: "long" })}${fast.length ? ` · ${fmt(avg(fast, "fg"))} km/h en moyenne sur la période` : ""}` : "aucun but mesuré pour l'instant",
       best ? ` data-match="${best.id}" title="Voir la partie"` : "");
@@ -563,6 +606,122 @@ function renderModeRows() {
       <span>${esc(md.name)}</span><span class="track"><i style="width:${n / max * 100}%"></i></span>
       <span class="rt"><b class="num">${n}</b> · ${w + l ? Math.round(w / (w + l) * 100) : 0} %</span></button>`).join("");
 }
+/* ----------------------------------------------- écart de MMR, fatigue, lag, coéquipiers -- */
+/* Ligne à barre : taux de victoires d'une tranche, coloré selon ton taux habituel (repère blanc) */
+function rateRow(label, ms, ref, extra = "", min = 5) {
+  const t = tally(ms), r = rate(t);
+  const cls = r == null || ref == null || Math.abs(r - ref) < 3 ? "" : r > ref ? "up" : "down";
+  return `<div class="stat-row${ms.length < min ? " few" : ""}"${ms.length < min ? ' title="trop peu de parties pour conclure"' : ""}>
+    <span>${label}</span><span class="track"><i class="${cls}" style="width:${r ?? 0}%"></i>${ref == null ? "" : `<b style="left:${ref}%"></b>`}</span>
+    <span class="rt"><b class="num">${r == null ? "—" : r + " %"}</b> · ${plural(ms.length, "partie", "parties")}${extra}</span></div>`;
+}
+const avgDelta = (ms) => avgOf(ms.map((m) => m.ranked && m.before != null && m.after != null ? m.after - m.before : null));
+const deltaText = (d) => d == null ? "" : ` · <span class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${sign(d)}</span>`;
+
+/* Écart de MMR entre les adversaires et ton équipe (toi compris). Parties classées seulement : le MMR des autres
+   joueurs est celui du mode joué, comparable au tien. null si un coéquipier ou tous les adversaires sont inconnus. */
+function mmrGap(m) {
+  if (!m.ranked || m.before == null || !m.ps) return null;
+  const mates = m.ps.filter((r) => r[2] === 1), opp = m.ps.filter((r) => r[2] === 0 && r[9] != null).map((r) => r[9]);
+  if (!opp.length || mates.some((r) => r[9] == null)) return null;
+  return avgOf(opp) - avgOf([m.before, ...mates.map((r) => r[9])]);
+}
+const GAP_BANDS = [[50, Infinity, "Bien plus forts"], [15, 50, "Plus forts"], [-15, 15, "À ta hauteur"],
+  [-50, -15, "Plus faibles"], [-Infinity, -50, "Bien plus faibles"]];
+function renderGap() {
+  const F = filtered(), rated = F.map((m) => [m, mmrGap(m)]).filter(([, g]) => g != null);
+  $("gap-sub").textContent = rated.length ? `${plural(rated.length, "partie classée", "parties classées")} avec le MMR des adversaires` : "";
+  if (!rated.length) {
+    $("gap").innerHTML = `<div class="empty">Aucune partie classée avec le MMR de tous les joueurs sur cette période (serveur MMR ou Tracker nécessaire).</div>`;
+    return;
+  }
+  const ref = rate(tally(rated.map(([m]) => m))), avg = avgOf(rated.map(([, g]) => g));
+  const rows = GAP_BANDS.map(([lo, hi, lbl]) => {
+    const ms = rated.filter(([, g]) => g >= lo && g < hi).map(([m]) => m);
+    return ms.length ? rateRow(lbl, ms, ref, deltaText(avgDelta(ms))) : "";
+  }).join("");
+  const harder = rated.filter(([, g]) => g >= 15), easier = rated.filter(([, g]) => g <= -15);
+  const pctOf = (list) => list.length ? `${rate(tally(list.map(([m]) => m))) ?? "—"} %` : "—";
+  $("gap").innerHTML = `<div class="tiles" style="margin-top:0;grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="tile"><strong class="${avg > 0 ? "down" : avg < 0 ? "up" : ""}">${sign(avg)}</strong><span>écart moyen</span><small>${Math.round(avg) === 0 ? "adversaires à la hauteur de ton équipe" : `adversaires ${avg > 0 ? "plus forts" : "plus faibles"} que ton équipe`}</small></div>
+      <div class="tile"><strong>${pctOf(harder)}</strong><span>contre plus fort</span><small>${plural(harder.length, "partie", "parties")} à +15 ou plus</small></div>
+      <div class="tile"><strong>${pctOf(easier)}</strong><span>contre moins fort</span><small>${plural(easier.length, "partie", "parties")} à −15 ou moins</small></div></div>
+    <div class="rows" style="margin-top:12px">${rows}</div>
+    <div class="note">Écart = MMR moyen des adversaires moins celui de ton équipe (toi compris) ; tranches à ±15 et ±50. Barre : ton taux de victoires dans chaque tranche ; repère blanc : ton taux sur ces parties (${ref ?? "—"} %). À droite, la variation moyenne de MMR par partie.</div>`;
+}
+
+/* Fatigue : taux de victoires selon le rang de la partie dans la session */
+const FATIGUE_BANDS = [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 7], [8, 10], [11, Infinity]];
+function renderFatigue() {
+  const F = filtered();
+  $("fatigue-sub").textContent = F.length ? "une session = parties espacées de moins de 45 min" : "";
+  if (F.length < 10) { $("fatigue").innerHTML = `<div class="empty">Pas assez de parties sur cette période.</div>`; return; }
+  const ref = rate(tally(F));
+  const rows = FATIGUE_BANDS.map(([lo, hi]) => {
+    const ms = F.filter((m) => m.si >= lo && m.si <= hi);
+    const lbl = lo === hi ? `${lo}${lo === 1 ? "re" : "e"} partie` : hi === Infinity ? `${lo}e et plus` : `${lo}e à ${hi}e`;
+    return ms.length ? rateRow(lbl, ms, ref, deltaText(avgDelta(ms))) : "";
+  }).join("");
+  // Coupure la plus nette : avant / après la k-ième partie, avec assez de parties de chaque côté
+  let best = null;
+  for (let k = 2; k <= 12; k++) {
+    const a = F.filter((m) => m.si <= k), b = F.filter((m) => m.si > k);
+    if (a.length < 8 || b.length < 8) continue;
+    const ra = rate(tally(a)), rb = rate(tally(b));
+    if (ra == null || rb == null) continue;
+    if (!best || ra - rb > best.drop) best = { k, drop: ra - rb, a: ra, b: rb, n: b.length };
+  }
+  const note = best && best.drop >= 6
+    ? `À partir de ta <b>${best.k + 1}e partie</b> d'une session, tu gagnes <b>${best.b} %</b> de tes parties, contre <b>${best.a} %</b> avant (${plural(best.n, "partie", "parties")} au-delà). Des sessions de ${best.k} parties semblent te réussir le mieux.`
+    : "Pas de baisse nette au fil de tes sessions sur cette période : la fatigue ne semble pas peser sur tes résultats.";
+  $("fatigue").innerHTML = `<div class="rows">${rows}</div><div class="note">${note}</div>`;
+}
+
+/* Lag : résultats des parties propres face aux parties perturbées (ignore le filtre « Sans lag ») */
+const LAG_LABELS = { coupure: "coupure avec le serveur", figeages: "figeages du jeu", reseau: "réseau instable", ping: "ping élevé" };
+function renderLag() {
+  const P = inPeriod(), measured = P.filter((m) => m.lag != null);
+  const clean = measured.filter((m) => !isLaggy(m)), laggy = measured.filter(isLaggy);
+  $("lag-sub").textContent = measured.length ? `${plural(measured.length, "partie mesurée", "parties mesurées")} sur ${P.length} · « Sans lag », en haut, retire les parties perturbées de toutes les stats` : "";
+  if (!measured.length) { $("lag").innerHTML = `<div class="empty">Aucune partie mesurée sur cette période : le diagnostic de lag mesure chaque partie depuis sa mise en place.</div>`; return; }
+  const rc = rate(tally(clean)), rl = rate(tally(laggy)), ref = rate(tally(measured));
+  const gapTxt = rc != null && rl != null ? `<span class="${rl < rc ? "down" : "up"}">${sign(rl - rc)} pts</span> de victoires quand ça lague` : "pas de comparaison possible";
+  const dc = avgDelta(clean), dl = avgDelta(laggy);
+  const rows = Object.entries(LAG_LABELS).map(([k, lbl]) => {
+    const ms = laggy.filter((m) => m.lag.includes(k));
+    return ms.length ? rateRow(lbl[0].toUpperCase() + lbl.slice(1), ms, ref, deltaText(avgDelta(ms)), 3) : "";
+  }).join("");
+  $("lag").innerHTML = `<div class="tiles" style="margin-top:0">
+      <div class="tile"><strong>${rc == null ? "—" : rc + " %"}</strong><span>victoires sans lag</span><small>${plural(clean.length, "partie propre", "parties propres")}</small></div>
+      <div class="tile"><strong>${rl == null ? "—" : rl + " %"}</strong><span>victoires avec lag</span><small>${plural(laggy.length, "partie perturbée", "parties perturbées")}</small></div>
+      <div class="tile"><strong>${Math.round(laggy.length / measured.length * 100)} %</strong><span>parties perturbées</span><small>${gapTxt}</small></div>
+      <div class="tile"><strong class="${dl != null && dc != null ? (dl - dc < 0 ? "down" : "up") : ""}">${dl != null && dc != null ? sign(dl - dc) : "—"}</strong><span>MMR par partie perturbée</span><small>par rapport à une partie propre (classées)</small></div></div>
+    ${rows ? `<div class="rows" style="margin-top:12px">${rows}</div>` : ""}
+    <div class="note">Perturbée : au moins 3 figeages ou un figeage d'une demi-seconde, une coupure, plus de 5 % de pings perdus ou une gigue de 15 ms vers internet, ou un ping de matchmaking 30 ms au-dessus de ton habituel.</div>`;
+}
+
+/* Coéquipiers réguliers : ton bilan avec chacun face à ton bilan habituel */
+function renderMates() {
+  const F = filtered(), ids = new Set(F.map((m) => m.id)), ref = rate(tally(F));
+  const rows = [];
+  for (const p of PEOPLE.values()) {
+    const ms = p.seen.filter((e) => e.r[2] === 1 && ids.has(e.m.id)).map((e) => e.m);
+    if (ms.length >= 3) rows.push({ p, ms, t: tally(ms) });
+  }
+  rows.sort((a, b) => b.ms.length - a.ms.length || b.ms[b.ms.length - 1].at - a.ms[a.ms.length - 1].at);
+  $("mates-sub").textContent = rows.length ? `au moins 3 parties ensemble · ton taux habituel : ${ref ?? "—"} % · clique un joueur pour sa fiche` : "";
+  if (!rows.length) { $("mates").innerHTML = `<div class="empty">Aucun coéquipier avec au moins 3 parties ensemble sur cette période.</div>`; return; }
+  const net = (ms) => { const v = ms.filter((m) => m.ranked && m.before != null && m.after != null); return v.length ? v.reduce((t, m) => t + m.after - m.before, 0) : null; };
+  $("mates").innerHTML = `<div class="board-wrap"><table class="board"><thead><tr><th>Coéquipier</th><th>Parties</th><th>Bilan</th>
+      <th>Victoires</th><th>vs ton habituel</th><th title="Somme des variations de MMR des parties classées ensemble">MMR ensemble</th><th>Dernière</th></tr></thead>
+    <tbody>${rows.slice(0, 15).map(({ p, ms, t }) => {
+      const r = rate(t), d = r == null || ref == null ? null : r - ref, n = net(ms);
+      return `<tr><td class="nm"><button class="link" data-player="${esc(p.id)}">${platTag(p, "pf")}${esc(p.name)}</button></td><td>${ms.length}</td>
+        <td>${record(t)}</td><td>${r == null ? "—" : r + " %"}</td><td class="${d > 2 ? "up" : d < -2 ? "down" : "muted"}">${d == null ? "—" : sign(d) + " pts"}</td>
+        <td class="${n > 0 ? "up" : n < 0 ? "down" : "muted"}">${n == null ? "—" : sign(n)}</td><td class="muted">${ago(ms[ms.length - 1].at)}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+}
+
 const personRow = (p, ms) => `<button class="person" data-player="${esc(p.id)}"><span class="nm">${platTag(p, "pf")}${esc(p.name)}</span>
   <span class="num">${plural(ms.length, "partie", "parties")} · ${record(tally(ms))} <span class="faint">· ${ago(ms[ms.length - 1].at)}</span></span></button>`;
 /* Coéquipiers et adversaires croisés au moins deux fois, selon les filtres ; ou recherche dans tous les joueurs */
@@ -592,6 +751,7 @@ function renderPeople() {
 }
 $("psearch").addEventListener("input", () => { if (S) renderPeople(); });
 
+const lagText = (m) => m.lag.map((k) => LAG_LABELS[k] || k).join(", ");
 function matchRow(m, opts = {}) {
   const md = modeById(m.pl), dl = m.before != null && m.after != null ? m.after - m.before : null;
   const score = m.my != null ? `<span class="num">${m.my} – ${m.opp}</span>${m.ot ? ' <span class="faint">prol.</span>' : ""}` : "—";
@@ -600,7 +760,7 @@ function matchRow(m, opts = {}) {
   // expand : la ligne déplie la feuille de match sur place au lieu d'ouvrir la fiche
   return `<button class="match${opts.dated ? " dated" : ""}" ${opts.expand ? "data-expand" : "data-match"}="${m.id}" title="${esc(mine)}">
     <span class="num muted">${opts.dated ? `${dayLabel(m.d)} · ${hhmm(m.at)}` : hhmm(m.at)}</span>
-    <span>${esc(md ? md.name : "Mode inconnu")}${opts.tag ? ` <span class="faint">· ${opts.tag}</span>` : ""}</span>
+    <span>${esc(md ? md.name : "Mode inconnu")}${opts.tag ? ` <span class="faint">· ${opts.tag}</span>` : ""}${isLaggy(m) ? `<span class="lagtag" title="${esc(lagText(m))}">LAG</span>` : ""}</span>
     <span class="res ${m.res || ""}">${res}</span><span>${score}</span>
     <span class="mmr muted num">${m.before != null ? `${fmt(m.before)} → ${m.exact ? "" : "≈"}${fmt(m.after)}` : ""}</span>
     <span class="dl ${dl > 0 ? "up" : dl < 0 ? "down" : ""}">${dl == null ? "" : (m.exact ? "" : "≈") + sign(dl)}</span></button>`;
@@ -622,9 +782,13 @@ $("sheet-close").onclick = () => $("sheet").close();
 $("sheet-back").onclick = () => { trail.pop(); const [k, id] = trail[trail.length - 1]; openSheet(k, id, true); };
 $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); });  // clic à côté
 
-// [clé dans tes stats de partie, colonne de la feuille de match, libellé, format]
-const STAT_COLS = [["sc", 3, "Score", fmt], ["g", 4, "Buts", one], ["as", 5, "Passes", one], ["sv", 6, "Arrêts", one],
-  ["sh", 7, "Tirs", one], ["dm", 8, "Démolitions", one]];
+// [clé dans tes stats de partie, colonne de la feuille de match, libellé, format, en-tête court, moins = mieux]
+const STAT_COLS = [["sc", 3, "Score", fmt, "Score"], ["g", 4, "Buts", one, "B"], ["as", 5, "Passes décisives", one, "P"],
+  ["sv", 6, "Arrêts", one, "A"], ["sh", 7, "Tirs", one, "T"], ["dm", 8, "Démolitions", one, "D"],
+  ["tc", 10, "Touches de balle", one, "Tch"], ["dd", 11, "Démolitions subies", one, "DS", true],
+  ["hm", 12, "Frappe la plus forte (km/h)", fmt, "Frappe"]];
+/* Colonnes qui ont au moins une valeur (les parties anciennes n'ont ni touches ni frappes) */
+const colsFor = (rows) => STAT_COLS.filter(([, i]) => rows.some((r) => r[i] != null));
 
 function playerSheet(id) {
   const p = PEOPLE.get(id);
@@ -644,7 +808,7 @@ function playerSheet(id) {
   const seenMmr = [...inGames].map(([pl, [a, b]]) => `<span class="chip">${esc(md({ pl }))} <b>${fmt(b)}</b>${a !== b ? ` <span class="${b > a ? "up" : "down"}">${sign(b - a)}</span> depuis ${fmt(a)}` : ""}</span>`);
 
   const myRows = (list) => list.map((e) => e.m);
-  const table = STAT_COLS.map(([k, i, lbl, f]) => `<tr><td class="lbl">${lbl}</td><td>${f(avgOf(mates.map((e) => e.r[i])))}</td><td>${f(avgOf(opps.map((e) => e.r[i])))}</td>
+  const table = colsFor(seen.map((e) => e.r)).map(([k, i, lbl, f]) => `<tr><td class="lbl">${lbl}</td><td>${f(avgOf(mates.map((e) => e.r[i])))}</td><td>${f(avgOf(opps.map((e) => e.r[i])))}</td>
     <td>${f(avgOf(myRows(mates).map((m) => m[k])))}</td><td>${f(avgOf(myRows(opps).map((m) => m[k])))}</td><td class="muted">${f(avgOf(S.matches.map((m) => m[k])))}</td></tr>`).join("");
 
   const modes = new Map();
@@ -692,27 +856,29 @@ function myRefs(m) {
 /* Tableaux des deux équipes. Sous ton équipe : tes moyennes du jour et générales ; ta ligne est colorée
    selon ta moyenne générale. */
 function matchBoards(m, refs = myRefs(m)) {
-  const me = [null, S.account ? S.account.name : "Toi", 1, m.sc, m.g, m.as, m.sv, m.sh, m.dm, m.before];
+  const me = [null, S.account ? S.account.name : "Toi", 1, m.sc, m.g, m.as, m.sv, m.sh, m.dm, m.before, m.tc, m.dd, m.hm];
   const ps = m.ps || [], us = [me, ...ps.filter((r) => r[2] === 1)], them = ps.filter((r) => r[2] === 0), odd = ps.filter((r) => r[2] == null);
+  const cols = colsFor([me, ...ps]);
   // MVP : meilleur score de l'équipe gagnante
   const winners = m.res === "W" ? us : m.res ? them : [];
   const mvp = winners.filter((r) => r[3] != null).reduce((a, r) => (!a || r[3] > a[3] ? r : a), null);
-  const cell = (r, i) => {
-    const ref = r === me && r[i] != null ? refs.gen[STAT_COLS[i - 3][0]] : null;
-    return `<td class="${ref == null ? "" : r[i] > ref ? "up" : r[i] < ref ? "down" : ""}">${r[i] ?? "—"}</td>`;
+  const cell = (r, [k, i, , f, , low]) => {
+    const ref = r === me && r[i] != null ? refs.gen[k] : null;
+    const cls = ref == null || r[i] === ref ? "" : (r[i] > ref) !== !!low ? "up" : "down";
+    return `<td class="${cls}">${r[i] == null ? "—" : f === fmt ? fmt(r[i]) : r[i]}</td>`;
   };
-  const avgRow = (lbl, a) => `<tr class="avg"><td class="nm">${lbl}</td>${STAT_COLS.map(([k, , , f]) => `<td>${f(a[k])}</td>`).join("")}<td></td></tr>`;
+  const avgRow = (lbl, a) => `<tr class="avg"><td class="nm">${lbl}</td>${cols.map(([k, , , f]) => `<td>${f(a[k])}</td>`).join("")}<td></td></tr>`;
   const foot = m.g == null ? "" : avgRow(`ta moyenne du jour <span class="faint">· ${plural(refs.dayN, "partie", "parties")}</span>`, refs.day)
     + avgRow(`ta moyenne générale <span class="faint">· ${esc(refs.genLbl)}</span>`, refs.gen);
-  const board = (title, rows, cls, extra = "") => rows.length ? `<div class="board-wrap"><table class="board"><thead><tr><th class="${cls}">${title}</th><th>Score</th>
-      <th title="Buts">B</th><th title="Passes décisives">P</th><th title="Arrêts">A</th><th title="Tirs">T</th><th title="Démolitions">D</th><th>MMR</th></tr></thead>
+  const board = (title, rows, cls, extra = "") => rows.length ? `<div class="board-wrap"><table class="board"><thead><tr><th class="${cls}">${title}</th>
+      ${cols.map(([, , lbl, , short]) => `<th title="${lbl}">${short}</th>`).join("")}<th>MMR</th></tr></thead>
     <tbody>${rows.map((r) => {
       const p = r[0] ? PEOPLE.get(r[0]) : null, n = p ? p.seen.length : 0;
       const name = r === me ? `${esc(r[1])} <span class="faint">(toi)</span>`
         : p ? `<button class="link" data-player="${esc(r[0])}">${platTag(p, "pf")}${esc(r[1])}</button>${n > 1 ? ` <span class="faint num" title="parties en commun">${n}×</span>` : ""}`
         : `${esc(r[1])} <span class="faint">bot</span>`;
       return `<tr class="${r === me ? "me" : ""}"><td class="nm">${name}${r === mvp ? '<span class="mvp">MVP</span>' : ""}</td>
-        ${[3, 4, 5, 6, 7, 8].map((i) => cell(r, i)).join("")}<td class="muted">${fmt(r[9])}</td></tr>`;
+        ${cols.map((c) => cell(r, c)).join("")}<td class="muted">${fmt(r[9])}</td></tr>`;
     }).join("")}${extra}</tbody></table></div>` : "";
   if (!ps.length && m.g == null) return `<div class="empty">Pas de feuille de match enregistrée pour cette partie.</div>`;
   return board(`Ton équipe · ${m.my ?? "?"}`, us, "us", foot) + board(`Adversaires · ${m.opp ?? "?"}`, them, "them") + board("Camp inconnu", odd, "");
@@ -735,6 +901,10 @@ function matchSheet(id) {
   const dl = m.before != null && m.after != null ? m.after - m.before : null;
   const res = { W: "Victoire", L: "Défaite", A: "Abandon" }[m.res] || "Résultat inconnu";
   const shares = m.g != null && m.my ? `<span class="chip">tu as participé à <b>${Math.min(100, Math.round(((m.g || 0) + (m.as || 0)) / m.my * 100))} %</b> des buts de ton équipe</span>` : "";
+  const gap = mmrGap(m);
+  const extra = (gap == null ? "" : `<span class="chip">adversaires <b>${sign(gap)}</b> MMR en moyenne face à ton équipe</span>`)
+    + (m.hm != null ? `<span class="chip">ta frappe la plus forte <b>${fmt(m.hm)} km/h</b></span>` : "")
+    + (m.lag == null ? "" : isLaggy(m) ? `<span class="chip">lag : <b>${esc(lagText(m))}</b></span>` : `<span class="chip">aucun lag mesuré</span>`);
   return `<div class="sh-head"><span class="res big ${m.res || ""}">${res}</span>
       <div><h3>${m.my ?? "—"} – ${m.opp ?? "—"}${m.ot ? ' <small class="muted">prol.</small>' : ""}</h3>
         <div class="muted">${esc(md ? md.name : "Mode inconnu")} · ${longDay(m.d)} · ${hhmm(m.start || m.at)} → ${hhmm(m.at)} (${duration(D)})</div></div>
@@ -742,7 +912,7 @@ function matchSheet(id) {
         <b class="${dl > 0 ? "up" : dl < 0 ? "down" : ""}">${dl == null ? "" : (m.exact ? "" : "≈") + sign(dl)}</b></div></div>` : ""}</div>
     <div class="sh-sec"><h4>Feuille de match</h4>${matchBoards(m)}</div>
     ${goals}
-    <div class="chips">${shares}${m.arena ? `<span class="chip">arène <b>${esc(m.arena)}</b></span>` : ""}<button class="chip" data-day="${m.d}">voir la journée ›</button></div>`;
+    <div class="chips">${shares}${extra}${m.arena ? `<span class="chip">arène <b>${esc(m.arena)}</b></span>` : ""}<button class="chip" data-day="${m.d}">voir la journée ›</button></div>`;
 }
 
 /* --------------------------------------------------------------------------- détail d'un jour -- */
@@ -770,17 +940,18 @@ function dayCompare(day, gen, genLbl) {
   if (!withStats(day).length) return "";
   const conv = (ms) => { const g = ms.reduce((t, m) => t + (m.g || 0), 0), sh = ms.reduce((t, m) => t + (m.sh || 0), 0); return sh ? g / sh * 100 : null; };
   const pct = (n) => n == null ? "—" : `${Math.round(n)} %`;
-  const gap = (a, b, f, unit = "") => {
+  const gap = (a, b, f, unit = "", low = false) => {
     if (a == null || b == null) return "<td></td>";
-    const d = a - b, txt = f === one ? (d > 0 ? "+" : d < 0 ? "−" : "±") + one(Math.abs(d)) : sign(d);
-    return `<td class="${d > 0.05 ? "up" : d < -0.05 ? "down" : "muted"}">${txt}${unit}</td>`;
+    const d = a - b, r = Math.round(d * 10);  // arrondi au dixième avant le signe : pas de « −0,0 »
+    const txt = f === one ? (r > 0 ? "+" : r < 0 ? "−" : "±") + one(Math.abs(d)) : sign(d);
+    return `<td class="${Math.abs(d) <= 0.05 ? "muted" : (d > 0) !== low ? "up" : "down"}">${txt}${unit}</td>`;
   };
-  const rows = [...STAT_COLS.map(([k, , lbl, f]) => [lbl, A[k], G[k], f, ""]),
+  const rows = [...STAT_COLS.filter(([k]) => A[k] != null || G[k] != null).map(([k, , lbl, f, , low]) => [lbl, A[k], G[k], f, "", low]),
     ["Tirs transformés", conv(withStats(day)), conv(withStats(gen)), pct, " pts"],
     ["Victoires", rate(tally(day)), rate(tally(gen)), pct, " pts"]];
   return `<div class="sh-sec day-cmp"><h4>Tes moyennes ce jour-là</h4><div class="board-wrap"><table class="board">
     <thead><tr><th></th><th>Ce jour · ${plural(day.length, "partie", "parties")}</th><th>En général · ${esc(genLbl)}</th><th>Écart</th></tr></thead>
-    <tbody>${rows.map(([lbl, a, b, f, unit]) => `<tr><td class="lbl">${lbl}</td><td>${f(a)}</td><td class="muted">${f(b)}</td>${gap(a, b, f === pct ? Math.round : f, unit)}</tr>`).join("")}</tbody>
+    <tbody>${rows.map(([lbl, a, b, f, unit, low]) => `<tr><td class="lbl">${lbl}</td><td>${f(a)}</td><td class="muted">${f(b)}</td>${gap(a, b, f === pct ? Math.round : f, unit, low)}</tr>`).join("")}</tbody>
   </table></div></div>`;
 }
 $("day-all").onclick = () => {
@@ -793,7 +964,7 @@ $("day-all").onclick = () => {
 function render() {
   if (!S) return;
   renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
-  renderPatterns(); renderModeRows(); renderPerf(); renderPeople(); renderDay();
+  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderPeople(); renderDay();
 }
 
 window.rlStats = (data) => {
@@ -841,11 +1012,11 @@ function demoData() {
   for (let i = 160; i >= 0; i--) {
     if (rnd() < (i > 60 ? .6 : .35)) continue;
     const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - i); day.setHours(18 + Math.floor(rnd() * 4), Math.floor(rnd() * 60));
-    let t = day.getTime() / 1000;
+    let t = day.getTime() / 1000, pos = 0;
     for (let n = 1 + Math.floor(rnd() * 8); n > 0; n--) {
       const pl = pick(), ranked = MODES[pl][1], start = t; t += 300 + rnd() * 240;
       if (t > Date.now() / 1000) break;
-      const win = rnd() < (pl === 11 ? .56 : .5), d = Math.round(ranked ? 8 + rnd() * 4 : 5 + rnd() * 6);
+      const win = rnd() < (pl === 11 ? .56 : .5) - (++pos > 5 ? .12 : 0), d = Math.round(ranked ? 8 + rnd() * 4 : 5 + rnd() * 6);
       const before = mmr[pl], after = before + (win ? d : -d), ot = rnd() < .12;
       const my = win ? 2 + Math.floor(rnd() * 4) : Math.floor(rnd() * 3), opp = win ? Math.floor(rnd() * my) : my + 1 + Math.floor(rnd() * 2);
       mmr[pl] = after;
@@ -860,7 +1031,8 @@ function demoData() {
       };
       const line = (mate, k) => { const pg = Math.floor(rnd() * 3), psh = pg + Math.floor(rnd() * 3);
         return [...person(mate, k), mate, 100 * pg + 50 * psh + Math.round(rnd() * 250), pg, Math.floor(rnd() * 2), Math.floor(rnd() * 3), psh, Math.floor(rnd() * 2),
-          ranked ? Math.round(before + (rnd() - .5) * 90) : null]; };
+          ranked ? Math.round(before + (mate ? 0 : win ? -20 : 20) + (rnd() - .5) * 90) : null,
+          mid > 120 ? 6 + Math.floor(rnd() * 22) : null, mid > 120 ? Math.floor(rnd() * 3) : null, mid > 120 ? Math.round(70 + rnd() * 70) : null]; };
       for (let k = 1; k < SIZE[pl]; k++) ps.push(line(1, k));
       for (let k = 0; k < SIZE[pl]; k++) ps.push(line(0, k + 10));
       for (let k = 0; k < my; k++) gl.push([Math.round(rnd() * (t - start)), k < g ? 1 : 0, 1, Math.round(70 + rnd() * 50)]);
@@ -868,7 +1040,9 @@ function demoData() {
       gl.sort((x, y) => x[0] - y[0]);
       matches.push({ id: ++mid, at, d: keyOf(new Date(at * 1000)), start: Math.round(start), pl, ranked, res: rnd() < .02 ? "A" : win ? "W" : "L", my, opp, ot, before, after, exact,
         g, as: Math.floor(rnd() * 2), sv: Math.floor(rnd() * 4), sh, dm: Math.floor(rnd() * 2), sc: 100 * g + 50 * sh + Math.round(rnd() * 200), fg,
-        arena: ["DFH Stadium", "Mannfield", "Champions Field", "Utopia Coliseum"][Math.floor(rnd() * 4)], ps, gl });
+        arena: ["DFH Stadium", "Mannfield", "Champions Field", "Utopia Coliseum"][Math.floor(rnd() * 4)], ps, gl,
+        tc: mid > 120 ? 8 + Math.floor(rnd() * 25) : null, dd: mid > 120 ? Math.floor(rnd() * 3) : null, hm: mid > 120 ? Math.round(80 + rnd() * 75) : null,
+        lag: mid < 60 ? null : rnd() < (win ? .1 : .3) ? [["figeages"], ["reseau"], ["coupure"], ["ping"], ["figeages", "reseau"]][Math.floor(rnd() * 5)] : [] });
       (points[pl] = points[pl] || []).push([at + 40, after, exact ? 0 : 1]);
       t += 40 + rnd() * 140;
     }

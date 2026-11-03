@@ -41,7 +41,10 @@ CREATE TABLE IF NOT EXISTS match_players (
     team        INTEGER,
     is_me       INTEGER NOT NULL DEFAULT 0,
     score       INTEGER, goals INTEGER, assists INTEGER, saves INTEGER, shots INTEGER, demos INTEGER,
-    mmr         REAL
+    mmr         REAL,
+    touches     INTEGER,                -- touches de balle
+    demoed      INTEGER,                -- démolitions subies
+    hit_max     REAL                    -- frappe la plus forte : vitesse de la balle après la touche (km/h)
 );
 CREATE INDEX IF NOT EXISTS idx_mp_player ON match_players(player_id);
 CREATE TABLE IF NOT EXISTS match_goals (
@@ -89,6 +92,7 @@ CREATE TABLE IF NOT EXISTS match_health (
 );
 CREATE INDEX IF NOT EXISTS idx_health_started ON match_health(started_at);
 """
+ADDED_COLUMNS = {"match_players": [("touches", "INTEGER"), ("demoed", "INTEGER"), ("hit_max", "REAL")]}
 
 
 class Store:
@@ -103,7 +107,17 @@ class Store:
             self.db.execute("PRAGMA foreign_keys = ON")
             self.db.execute("PRAGMA journal_mode = WAL")
             self.db.executescript(SCHEMA)
+            self._migrate()
         self.lock = threading.RLock()
+
+    def _migrate(self) -> None:
+        """Colonnes ajoutées après coup : une base plus ancienne les reçoit vides (NULL = non mesuré)."""
+        for table, cols in ADDED_COLUMNS.items():
+            have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            for name, decl in cols:
+                if name not in have:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+        self.db.commit()
 
     def close(self) -> None:
         with self.lock:
@@ -231,10 +245,11 @@ class Store:
             mid = cur.lastrowid
             self.db.executemany(
                 "INSERT INTO match_players(match_id, player_id, name, team, is_me, score, goals, assists, saves,"
-                " shots, demos, mmr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " shots, demos, mmr, touches, demoed, hit_max) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
                     (mid, p.get("id"), p["name"], p.get("team"), int(p.get("is_me", False)), p.get("score"),
-                     p.get("goals"), p.get("assists"), p.get("saves"), p.get("shots"), p.get("demos"), p.get("mmr"))
+                     p.get("goals"), p.get("assists"), p.get("saves"), p.get("shots"), p.get("demos"), p.get("mmr"),
+                     p.get("touches"), p.get("demoed"), p.get("hit_max"))
                     for p in players
                 ],
             )
@@ -327,6 +342,26 @@ class Store:
                 return []
         return [{**dict(r), "data": json.loads(r["data"])} for r in reversed(rows)]
 
+    def my_match_stats(self, match_ids: list[int]) -> list[dict]:
+        """Tes stats dans ces parties, avec ton but le plus rapide de chacune (km/h)."""
+        if not match_ids:
+            return []
+        marks = ",".join("?" * len(match_ids))
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT me.match_id, me.goals, me.assists, me.saves, me.shots, me.demos, me.touches, me.hit_max,"
+                " (SELECT MAX(g.speed_kmh) FROM match_goals g WHERE g.match_id = me.match_id AND g.mine = 1) AS fastest"
+                f" FROM match_players me WHERE me.is_me = 1 AND me.match_id IN ({marks})", match_ids).fetchall()
+        return [dict(r) for r in rows]
+
+    def health_by_match(self, acc_id: str) -> dict[int, dict]:
+        """Mesures de lag de chaque partie enregistrée du compte : {id de la partie: données}."""
+        q = ("SELECT h.match_id, h.data FROM match_health h JOIN matches m ON m.id = h.match_id"
+             " WHERE m.account_id = ?")
+        with self.lock:
+            rows = self.db.execute(q, (acc_id,)).fetchall()
+        return {r["match_id"]: json.loads(r["data"]) for r in rows}
+
     # --- panneau de statistiques ---------------------------------------------------------------
 
     def stats_rows(self, acc_id: str) -> tuple[list[dict], list[dict]]:
@@ -335,7 +370,7 @@ class Store:
             matches = self.db.execute(
                 "SELECT m.id, m.playlist, m.ranked, m.started_at, m.ended_at, m.result, m.score_my, m.score_opp,"
                 " m.overtime, m.mmr_before, m.mmr_after, m.mmr_exact, m.arena,"
-                " me.score, me.goals, me.assists, me.saves, me.shots, me.demos,"
+                " me.score, me.goals, me.assists, me.saves, me.shots, me.demos, me.touches, me.demoed, me.hit_max,"
                 " (SELECT MAX(g.speed_kmh) FROM match_goals g WHERE g.match_id = m.id AND g.mine = 1) AS fastest"
                 " FROM matches m LEFT JOIN match_players me ON me.match_id = m.id AND me.is_me = 1"
                 " WHERE m.account_id = ? AND m.ended_at IS NOT NULL"
@@ -350,7 +385,7 @@ class Store:
         with self.lock:
             players = self.db.execute(
                 "SELECT mp.match_id, mp.player_id, mp.name, (mp.team = m.my_team) AS mate, mp.score, mp.goals,"
-                " mp.assists, mp.saves, mp.shots, mp.demos, mp.mmr"
+                " mp.assists, mp.saves, mp.shots, mp.demos, mp.mmr, mp.touches, mp.demoed, mp.hit_max"
                 " FROM match_players mp JOIN matches m ON m.id = mp.match_id"
                 " WHERE m.account_id = ? AND m.ended_at IS NOT NULL AND mp.is_me = 0"
                 " ORDER BY mp.match_id, mate DESC, mp.score DESC", (acc_id,)).fetchall()

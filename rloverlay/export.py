@@ -20,7 +20,7 @@ from .store import Store
 FORMAT = "rloverlay-export"
 VERSION = 1
 RESULTS = {"W": "win", "L": "loss", "A": "quit"}
-STAT_KEYS = ("score", "goals", "assists", "saves", "shots", "demos")
+STAT_KEYS = ("score", "goals", "assists", "saves", "shots", "demos", "touches", "demoed", "hit_max_kmh")
 ROW_LISTS = ("matches", "mmr_history", "pings")  # une entrée par ligne : compact et lisible
 
 NOTES = [
@@ -36,6 +36,8 @@ NOTES = [
     "rank : rang déduit du MMR avec des seuils communautaires estimés, donc approximatif près d'une frontière.",
     "me : tes stats de match (score, buts, passes, arrêts, tirs, démolitions). teammates / opponents : pseudo et "
     "stats des autres joueurs, mmr quand un serveur MMR externe l'a donné ; bot = joueur contrôlé par le jeu.",
+    "touches = touches de balle, demoed = démolitions subies, hit_max_kmh = frappe la plus forte (vitesse de la "
+    "balle juste après la touche, 50/50 exclus) ; null pour les parties d'avant leur mesure.",
     "goals : t = secondes depuis le début de la partie, by_me = but marqué par toi, team = mine | opponents, "
     "speed_kmh = vitesse de la balle sur la ligne.",
     "mmr_history : relevés de MMR. source = log (lu dans le jeu, exact), remote (serveur MMR externe), "
@@ -84,7 +86,7 @@ def build_export(store: Store, ranks: RankTable) -> dict:
             "me": None, "teammates": [], "opponents": [],
         }
         for p in players.get(m["id"], []):
-            stats = {k: p[k] for k in STAT_KEYS}
+            stats = {k: _num(p["hit_max"] if k == "hit_max_kmh" else p[k]) for k in STAT_KEYS}
             if p["is_me"]:
                 entry["me"] = stats
                 continue

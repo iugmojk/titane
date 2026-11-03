@@ -105,6 +105,8 @@ DEFAULTS: dict = {
         "session": {"key": 0, "key_label": "", "pad": None, "mode": "toggle"},
         "hide_all": {"key": 0x77, "key_label": "F8", "pad": None, "mode": "toggle"},
     },
+    # Ouvrir l'app quand Rocket League démarre (veilleur inscrit au démarrage de Windows, voir autostart.py)
+    "open_with_game": False,
     # N'afficher les overlays que quand Rocket League est au premier plan
     "only_when_game_focused": True,
     # Écran utilisé (0 = principal)

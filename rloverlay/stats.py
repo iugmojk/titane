@@ -15,6 +15,34 @@ from .store import Store
 
 APPROX_SOURCES = {"manuel"}
 
+# Partie perturbée (rapport de lag) : seuils au-delà desquels le lag a pu peser sur le résultat
+LAG_HITCHES = 3          # figeages dans la partie
+LAG_HITCH_MS = 500       # ou un seul figeage aussi long
+LAG_LOSS_PCT = 5         # pings perdus vers internet
+LAG_JITTER_MS = 15       # gigue vers internet
+LAG_MM_PING_OVER = 30    # ping du matchmaking au-dessus de ton habituel
+
+
+def lag_reasons(health: dict | None) -> list[str] | None:
+    """Ce qui a pu faire laguer une partie : [] si elle était propre, None si elle n'a pas été mesurée.
+    Codes : 'coupure', 'figeages', 'reseau', 'ping'."""
+    if health is None:
+        return None
+    out = []
+    if health.get("disconnects"):
+        out.append("coupure")
+    hs = health.get("hitches") or []
+    if len(hs) >= LAG_HITCHES or any((h.get("ms") or 0) >= LAG_HITCH_MS for h in hs):
+        out.append("figeages")
+    wan = ((health.get("system") or {}).get("ping_wan")) or {}
+    if wan.get("sent") and (wan.get("lost", 0) / wan["sent"] * 100 >= LAG_LOSS_PCT
+                            or (wan.get("jitter") or 0) >= LAG_JITTER_MS):
+        out.append("reseau")
+    mm = health.get("mm_ping") or {}
+    if mm.get("ms") is not None and mm.get("usual") is not None and mm["ms"] - mm["usual"] >= LAG_MM_PING_OVER:
+        out.append("ping")
+    return out
+
 
 def _day(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
@@ -31,6 +59,7 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
         return out
     matches, points = store.stats_rows(account["id"])
     sheets, goals, player_mmr = store.match_sheets(account["id"])
+    health = store.health_by_match(account["id"])
 
     modes: dict[int, dict] = {}
 
@@ -61,10 +90,15 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
             # Tes stats de la partie ; fg (but le plus rapide) seulement pour les parties récentes
             "sc": m["score"], "g": m["goals"], "as": m["assists"], "sv": m["saves"], "sh": m["shots"],
             "dm": m["demos"], "fg": m["fastest"], "id": m["id"], "arena": m["arena"],
+            # Touches de balle, démolitions subies, frappe la plus forte (km/h) : None avant leur mesure
+            "tc": m["touches"], "dd": m["demoed"], "hm": _round(m["hit_max"], 1),
+            # Ce qui a pu faire laguer la partie (voir lag_reasons) ; None si elle n'a pas été mesurée
+            "lag": lag_reasons(health.get(m["id"])),
             # Feuille de match, sans toi : [id, nom, coéquipier (None si camp inconnu), score, buts,
-            # passes, arrêts, tirs, démos, MMR]
+            # passes, arrêts, tirs, démos, MMR du mode joué, touches, démolitions subies, frappe max]
             "ps": [[p["player_id"], p["name"], p["mate"], p["score"], p["goals"], p["assists"],
-                    p["saves"], p["shots"], p["demos"], _round(p["mmr"])] for p in sheets.get(m["id"], [])],
+                    p["saves"], p["shots"], p["demos"], _round(p["mmr"]), p["touches"], p["demoed"],
+                    _round(p["hit_max"], 1)] for p in sheets.get(m["id"], [])],
             # Buts : [secondes depuis le début, par toi, ton équipe, km/h]
             "gl": [[round(g["at"] - g["started_at"]), 1 if g["mine"] else 0,
                     None if g["team"] is None or g["my_team"] is None else int(g["team"] == g["my_team"]),

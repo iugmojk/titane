@@ -433,6 +433,22 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(saved[-1]["tilt"], {"enabled": False, "losses": 5, "mmr_drop": 0})
         w.close()
 
+    def test_open_with_game_and_session_card(self):
+        saved, cards = [], []
+        cfg, w = self._window(saved, on_session_card=lambda: cards.append(1) or Path("C:/Téléchargements/carte.png"))
+        self.assertFalse(w.collect()["open_with_game"])
+        w.g_autostart.setChecked(True)
+        self.assertTrue(w.btn_save.isEnabled())
+        w._save()
+        self.assertTrue(saved[-1]["open_with_game"])
+        w.session_card.click()
+        self.assertEqual(cards, [1])
+        self.assertIn("carte.png", w.session_feedback.text())
+        w.close()
+        _, w = self._window()
+        self.assertFalse(w.session_card.isEnabled())  # sans l'app derrière
+        w.close()
+
     def test_close_with_unsaved_changes_can_cancel_save_or_discard(self):
         saved = []
         cfg, w = self._window(saved)

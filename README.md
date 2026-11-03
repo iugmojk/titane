@@ -22,7 +22,18 @@ touche ou un bouton de manette, historique.
 4. Clic droit sur l'icône → **Statistiques…** : tout l'historique local, par mode et par période
    (courbe de MMR avec les seuils de rang, peak, jours joués façon GitHub, séries, habitudes,
    joueurs les plus croisés, détail d'une journée). Le peak ne compte que les MMR réels ou saisis à
-   la main (marqués ≈), jamais une estimation de l'overlay.
+   la main (marqués ≈), jamais une estimation de l'overlay. Le panneau croise aussi l'historique :
+   - **Face à tes adversaires** : écart entre le MMR moyen des adversaires et celui de ton équipe (toi
+     compris), puis ton taux de victoires et ta variation de MMR par tranche (±15, ±50). Parties classées dont
+     tous les coéquipiers et au moins un adversaire ont un MMR connu (serveur MMR ou Tracker). Rien dans l'overlay.
+   - **Au fil de la session** : taux de victoires selon le rang de la partie dans la session (parties espacées
+     de moins de 45 min), et la partie à partir de laquelle tes résultats baissent nettement, s'il y en a une.
+   - **Lag et résultats** : parties propres face aux parties perturbées (au moins 3 figeages ou un figeage
+     d'une demi-seconde, coupure, plus de 5 % de pings perdus ou 15 ms de gigue vers internet, ping de
+     matchmaking 30 ms au-dessus de l'habituel). Le filtre **Sans lag**, en haut, retire les parties perturbées
+     de toutes les stats ; elles sont marquées « LAG » dans les listes.
+   - **Tes coéquipiers** : bilan avec chaque coéquipier d'au moins 3 parties, écart avec ton taux habituel et
+     MMR gagné ou perdu ensemble.
    **Statistiques dans le navigateur** ouvre le même panneau sur `http://127.0.0.1:8791/`
    (port réglable : `stats_port` dans la configuration), relu à chaque retour sur l'onglet.
    Il n'écoute que ce PC : aucun autre appareil ni site ne peut le lire.
@@ -42,11 +53,11 @@ La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres 
 
 | Page | Contenu |
 |---|---|
-| Accueil | en direct : rang et MMR du mode suivi (logo, division, MMR avant la division et le rang suivants), état de la partie, victoires, défaites, progression MMR et série de la session, dernières parties ; **actions rapides** sans enregistrement : masquer les overlays, toujours afficher, **Nouvelle session** |
+| Accueil | en direct : rang et MMR du mode suivi (logo, division, MMR avant la division et le rang suivants), état de la partie, victoires, défaites, progression MMR et série de la session, dernières parties ; **actions rapides** sans enregistrement : masquer les overlays, toujours afficher, **Carte de session**, **Nouvelle session** |
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données**, **rapport de lag** |
+| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), **ouverture avec Rocket League**, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données**, **rapport de lag** |
 
 **Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
 action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
@@ -61,6 +72,23 @@ ni identifiants de plateforme des autres joueurs.
 **Tes stats de match.** L'écran de fin affiche tes buts, passes, arrêts, tirs, démolitions et ton score, plus
 ton but le plus rapide (le bandeau compact résume en G/A, buts + passes, et arrêts). Le panneau de statistiques en tire des moyennes par partie (en victoire et en défaite),
 le taux de tirs transformés et ton record de vitesse.
+Chaque partie garde aussi, pour chaque joueur, ses **touches de balle**, ses **démolitions subies** et sa **frappe
+la plus forte** (vitesse de la balle juste après sa touche, `BallHit` ; un 50/50 et les ralentis ne comptent pas).
+Le panneau en tire tes moyennes, ta part des touches de ton équipe et ton record de frappe ; les feuilles de match
+les montrent pour tous. Le boost et la vitesse des voitures ne sont pas mesurés : l'API de Psyonix ne les envoie
+qu'en mode spectateur.
+
+**Ouverture avec Rocket League.** Avancé → « Ouvrir RLOverlay quand Rocket League démarre » inscrit un petit
+veilleur au démarrage de Windows (clé `Run` de l'utilisateur, valeur `RLOverlay`, `scripts\watch-game.pyw`).
+Il lit la liste des processus toutes les 5 secondes, comme le Gestionnaire des tâches, sans ouvrir aucun
+processus, et lance l'app quand le jeu démarre si elle ne tourne pas déjà. Il ne la ferme jamais ; si tu la
+quittes pendant une partie, elle revient au prochain lancement du jeu. Décocher retire la clé et arrête le
+veilleur. Comme pour le menu Démarrer, active-le depuis l'app lancée par `run.bat`.
+
+**Carte de session.** Accueil → « Carte de session », ou clic droit sur l'icône → « Carte de session (image) » :
+une image 1200 × 630 de la session (bilan, MMR et rang, courbe, buts, passes, arrêts, tirs, but le plus rapide,
+frappe la plus forte), copiée dans le presse-papiers pour la coller dans Discord et enregistrée dans
+Téléchargements. Seul ton pseudo y figure.
 
 **Vitesse du but.** À chaque but, sa vitesse s'affiche 6 secondes dans l'overlay en partie, en or quand tu bats
 ton record (parties en ligne enregistrées, tous modes). La doc Psyonix annonce `GoalSpeed` en unités Unreal/s,
@@ -255,4 +283,8 @@ précédente est migrée automatiquement (choix conservés).
 ```
 
 Le panneau de statistiques a la même démo : `http://localhost:8790/web/stats.html?demo&icons`.
+
+Le moteur (`rloverlay/engine/`) est en trois parties : `core.py` (état partagé, log, serveur MMR, session),
+`match.py` (match en cours) et `view.py` (ce qu'affichent les overlays). La fenêtre des paramètres
+(`rloverlay/settings/`) : `window.py`, `home.py` (accueil), `pages.py` (réglages), `widgets.py` et `theme.py`.
 `web/common.js` et `web/common.css` (badges de rang, aides d'affichage) servent aux deux pages.

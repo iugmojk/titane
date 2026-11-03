@@ -3,7 +3,7 @@ import time
 import unittest
 from pathlib import Path
 
-from rloverlay.engine import GOAL_SHOW_SEC, Engine, goal_kmh
+from rloverlay.engine import GOAL_SHOW_SEC, Engine, goal_kmh, hit_kmh
 from rloverlay.launchlog import LogEvent
 from rloverlay.ranks import RankTable
 from rloverlay.stats import build_stats
@@ -103,6 +103,53 @@ class TestMatchStats(MatchCase):
                                          "Scorer": {"Name": "VtIrad", "TeamNum": 0}})
         self.assertTrue(e2.view()["ingame"]["goal"]["record"])
 
+
+
+class TestTouchesAndHits(MatchCase):
+    def hit(self, guid, uu, *who, replay=False):
+        self.e.on_stats_event("BallHit", {"MatchGuid": guid, "Players": [
+            {"Name": n, "TeamNum": t, "Shortcut": sc} for n, t, sc in who], "Ball": {"PostHitSpeed": uu}})
+
+    def test_hit_kmh(self):
+        self.assertEqual(hit_kmh(3000), 108.0)
+        self.assertEqual(hit_kmh(87.3), 3.1)  # toujours des uu/s, même petites
+        for bad in (None, 0, -1, True, float("nan"), 9000):
+            self.assertIsNone(hit_kmh(bad))
+
+    def test_touches_strongest_hit_and_demos_taken_are_saved(self):
+        g = "g1"
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": g})
+        me = {**roster()[0], "Touches": 4}
+        self.e.on_stats_event("UpdateState", upd(g, [me, *roster()[1:]]))
+        self.hit(g, 2000, ("VtIrad", 0, 1))
+        self.hit(g, 3000, ("VtIrad", 0, 1))
+        self.hit(g, 1500, ("VtIrad", 0, 1))
+        self.hit(g, 5000, ("VtIrad", 0, 1), ("Opp1", 1, 3))  # 50/50 : à personne
+        self.e.on_stats_event("GoalReplayStart", {"MatchGuid": g})
+        self.hit(g, 5500, ("VtIrad", 0, 1))                   # ralenti du but : ignoré
+        self.e.on_stats_event("GoalReplayEnd", {"MatchGuid": g})
+        self.hit(g, 2500, ("Opp1", 1, 3))
+        for _ in range(2):
+            self.e.on_stats_event("StatfeedEvent", {"MatchGuid": g, "EventName": "Demolish",
+                                                    "MainTarget": {"Name": "Opp1", "TeamNum": 1, "Shortcut": 3},
+                                                    "SecondaryTarget": {"Name": "VtIrad", "TeamNum": 0, "Shortcut": 1}})
+        self.e.on_stats_event("UpdateState", upd(g, [{**me, "Touches": 9}, *roster()[1:]], (1, 0)))
+        self.e.on_stats_event("MatchEnded", {"MatchGuid": g, "WinnerTeamNum": 0})
+        rows = {r["name"]: r for r in self.store.db.execute("SELECT * FROM match_players")}
+        self.assertEqual((rows["VtIrad"]["touches"], rows["VtIrad"]["demoed"], rows["VtIrad"]["hit_max"]), (9, 2, 108.0))
+        self.assertEqual((rows["Opp1"]["demoed"], rows["Opp1"]["hit_max"]), (None, 90.0))
+        m = build_stats(self.store, RankTable(), {"id": ME_ID, "name": "VtIrad"})["matches"][0]
+        self.assertEqual((m["tc"], m["dd"], m["hm"]), (9, 2, 108.0))
+
+    def test_replay_flag_from_update_state(self):
+        g = "g1"
+        self.e.on_stats_event("MatchCreated", {"MatchGuid": g})
+        state = upd(g, roster())
+        state["Game"]["bReplay"] = True
+        self.e.on_stats_event("UpdateState", state)
+        self.hit(g, 3000, ("VtIrad", 0, 1))
+        me = next(p for p in self.e.match["players"].values() if p["is_me"])
+        self.assertIsNone(me.get("hit_max"))
 
 class TestTilt(MatchCase):
     def test_loss_streak(self):

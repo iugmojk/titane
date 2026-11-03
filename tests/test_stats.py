@@ -1,10 +1,11 @@
+import sqlite3
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 from rloverlay.ranks import RankTable
-from rloverlay.stats import build_stats
+from rloverlay.stats import build_stats, lag_reasons
 from rloverlay.store import Store
 
 ME = "epic:me"
@@ -94,11 +95,42 @@ class TestStats(unittest.TestCase):
         self.store.save_player_mmr({"psn:1": {"2v2": {"mmr": 1130.6, "tier": "Champion II"}}}, at=self.t - 400 * 86400)
         s = self.build()
         m = s["matches"][0]
-        self.assertEqual(m["ps"], [["psn:1", "Pote", 1, 320, 1, 2, 0, 3, 1, 1102],
-                                   [None, "Bot", 0, 90, None, None, None, None, None, None]])
+        self.assertEqual(m["ps"], [["psn:1", "Pote", 1, 320, 1, 2, 0, 3, 1, 1102, None, None, None],
+                                   [None, "Bot", 0, 90, None, None, None, None, None, None, None, None, None]])
         self.assertEqual(m["gl"], [[50, 1, 1, 98.3], [200, 0, 0, None]])
         # Même ancien, le dernier MMR connu d'un joueur reste affiché dans sa fiche
         self.assertEqual(s["player_mmr"]["psn:1"]["2v2"]["mmr"], 1131)
+
+    def test_lag_reasons(self):
+        self.assertIsNone(lag_reasons(None))
+        self.assertEqual(lag_reasons({"hitches": [], "disconnects": 0}), [])
+        self.assertEqual(lag_reasons({"hitches": [{"ms": 200}] * 3, "disconnects": 1}), ["coupure", "figeages"])
+        self.assertEqual(lag_reasons({"hitches": [{"ms": 650}]}), ["figeages"])
+        wan = {"system": {"ping_wan": {"sent": 100, "lost": 6, "jitter": 2}}}
+        self.assertEqual(lag_reasons({"hitches": [], **wan}), ["reseau"])
+        self.assertEqual(lag_reasons({"hitches": [], "mm_ping": {"ms": 70, "usual": 30}}), ["ping"])
+        self.assertEqual(lag_reasons({"hitches": [], "mm_ping": {"ms": 40, "usual": 30}}), [])
+
+    def test_match_carries_its_lag_measure(self):
+        a = match(self.store, self.t)
+        match(self.store, self.t + 400)
+        self.store.add_match_health({"match_id": a, "started_at": self.t - 300, "ended_at": self.t,
+                                     "playlist": 11, "result": "W", "offline": 0,
+                                     "data": {"hitches": [{"ms": 900}], "disconnects": 0}})
+        lags = [m["lag"] for m in self.build()["matches"]]
+        self.assertEqual(lags, [["figeages"], None])
+
+    def test_old_database_gets_the_new_columns(self):
+        path = Path(self.tmp.name) / "old.db"
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE match_players (match_id INTEGER NOT NULL, player_id TEXT, name TEXT NOT NULL,"
+                   " team INTEGER, is_me INTEGER NOT NULL DEFAULT 0, score INTEGER, goals INTEGER, assists INTEGER,"
+                   " saves INTEGER, shots INTEGER, demos INTEGER, mmr REAL)")
+        self.assertNotIn("touches", {r[1] for r in db.execute("PRAGMA table_info(match_players)")})
+        db.close()
+        s = Store(path)
+        self.assertTrue({"touches", "demoed", "hit_max"} <= {r["name"] for r in s.db.execute("PRAGMA table_info(match_players)")})
+        s.close()
 
     def test_no_account(self):
         self.assertEqual(build_stats(self.store, RankTable(), None)["matches"], [])

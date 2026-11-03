@@ -15,12 +15,13 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, Qt, QTimer, QUrl
+from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from . import APP_NAME, __version__
+from . import autostart, sessioncard
 from . import config as config_mod
 from .bindings import BindingTracker
 from .engine import Engine
@@ -193,6 +194,8 @@ class App:
         self.stats_server.start()
         if self.remote:
             self.remote.start()
+        if self.cfg.get("open_with_game"):
+            self._sync_autostart()  # projet déplacé, venv recréé : la commande inscrite est remise à jour
         if self.args.settings:
             self.open_settings()
 
@@ -213,6 +216,7 @@ class App:
         """Appelé par la fenêtre de paramètres. Le dict est modifié sur place : le moteur le partage."""
         old_remote = (dict(self.cfg["remote_mmr"]), dict(self.cfg.get("tracker_mmr") or {}))
         old_screen, old_scale = self.cfg.get("screen_index"), self.cfg.get("ui_scale")
+        old_autostart = bool(self.cfg.get("open_with_game"))
         self.cfg.clear()
         self.cfg.update(new)
         config_mod.save(self.cfg)
@@ -222,11 +226,19 @@ class App:
             self.window.view.setZoomFactor(float(self.cfg.get("ui_scale", 1.0)))
         if self.cfg.get("screen_index") != old_screen:
             self.window.place(int(self.cfg.get("screen_index", 0)))
+        if bool(self.cfg.get("open_with_game")) != old_autostart:
+            self._sync_autostart()
         for action, b in self.cfg["bindings"].items():
             if b.get("mode") != "toggle" and action != "hide_all":
                 self.tracker.set(action, False)
         with self.engine.lock:
             self.engine._touch(derived=True)
+
+    def _sync_autostart(self) -> None:
+        try:
+            autostart.sync(bool(self.cfg.get("open_with_game")))
+        except OSError as e:
+            self.tray.showMessage(APP_NAME, f"Ouverture avec Rocket League : réglage impossible ({e}).")
 
     def open_settings(self) -> None:
         if self.settings_win is None:
@@ -238,10 +250,33 @@ class App:
                 on_open_stats=self.open_stats_web, dashboard=lambda: self._base,
                 on_export=lambda path: write_export(path, self.store, self.ranks),
                 on_report=lambda path: write_report(path, self.store, rl_config_dir(self.log_path)),
+                on_session_card=self.save_session_card,
                 rank_icons=self.rank_icon_files, toggles=(self.act_hide, self.act_preview))
         self.settings_win.show()
         self.settings_win.raise_()
         self.settings_win.activateWindow()
+
+    def save_session_card(self) -> Path | None:
+        """Carte de la session en PNG : enregistrée dans Téléchargements, copiée et ouverte. None sans partie."""
+        account, since, pl, casual = self.engine.session_scope()
+        data = sessioncard.card_data(self.store, self.ranks, account or self.store.last_account(), since, pl, casual)
+        if data is None:
+            self.tray.showMessage(APP_NAME, "Aucune partie terminée dans cette session : la carte attendra.")
+            return None
+        icon = self.rank_icon_files.get(str(data["rank"]["tier"])) if data["rank"] else None
+        img = sessioncard.render(data, icon)
+        folder = Path(QStandardPaths.writableLocation(QStandardPaths.DownloadLocation) or Path.home())
+        path = folder / sessioncard.default_name()
+        img.save(str(path), "PNG")
+        QApplication.clipboard().setImage(img)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        return path
+
+    def _session_card_from_tray(self) -> None:
+        path = self.save_session_card()
+        if path is not None:
+            self.tray.showMessage(APP_NAME, f"Carte de session copiée : colle-la où tu veux. Fichier : {path.name}, "
+                                            f"dans {path.parent.name}.")
 
     def open_stats(self) -> None:
         if self.stats_win is None:
@@ -287,6 +322,9 @@ class App:
         act_stats_web = QAction("Statistiques dans le navigateur")
         act_stats_web.triggered.connect(self.open_stats_web)
         menu.addAction(act_stats_web)
+        act_card = QAction("Carte de session (image)")
+        act_card.triggered.connect(self._session_card_from_tray)
+        menu.addAction(act_card)
         act_reset = QAction("Réinitialiser les stats de session")
         act_reset.triggered.connect(self.engine.reset_session)
         menu.addAction(act_reset)
@@ -311,7 +349,7 @@ class App:
         menu.addAction(act_cfg)
         menu.addSeparator()
         menu.addAction(act_quit)
-        self._actions = [act_settings, act_stats, act_stats_web, act_reset, act_data, act_cfg, act_quit]  # garder des références
+        self._actions = [act_settings, act_stats, act_stats_web, act_card, act_reset, act_data, act_cfg, act_quit]  # garder des références
         self.tray.setContextMenu(menu)
         self.tray.show()
         if not self.log_path:
@@ -416,6 +454,9 @@ def main(argv: list[str] | None = None) -> int:
         shell32.SetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.c_wchar_p]
         shell32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
         shell32.SetCurrentProcessExplicitAppUserModelID("Carbone.RLOverlay")
+    # Signale au veilleur (ouverture avec Rocket League) que l'app tourne déjà. Le handle n'est jamais
+    # fermé : le mutex vit jusqu'à la fin du processus.
+    autostart.hold_mutex(autostart.APP_MUTEX)
     qapp = QApplication(sys.argv[:1])
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setApplicationName(APP_NAME)
