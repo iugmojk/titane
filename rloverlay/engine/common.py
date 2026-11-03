@@ -1,8 +1,10 @@
-"""Réglages du moteur et conversions de vitesse, partagés par ses parties."""
+"""Réglages du moteur et conversions (vitesses, temps d'écoute), partagés par ses parties."""
 
 from __future__ import annotations
 
 import math
+
+from ..music import POLL_SEC as MUSIC_POLL_SEC
 
 
 QUEUE_WINDOW_SEC = 15 * 60  # une recherche de partie plus vieille que ça ne compte plus pour la suivante
@@ -29,6 +31,19 @@ def hit_kmh(speed) -> float | None:
         return None
     kmh = round(speed * 0.036, 1)
     return kmh if kmh <= MAX_HIT_KMH else None
+
+
+def music_totals(samples: list[dict], poll_sec: float = MUSIC_POLL_SEC) -> list[dict]:
+    """Relevés de musique d'une partie -> temps d'écoute par morceau, silence compris (artiste et titre vides).
+    Chaque relevé vaut le temps écoulé jusqu'au suivant, au plus deux intervalles (une lecture ratée n'étire
+    pas un morceau sur toute la partie) ; le dernier vaut un intervalle."""
+    totals: dict[tuple, float] = {}
+    for i, s in enumerate(samples):
+        nxt = samples[i + 1]["at"] if i + 1 < len(samples) else s["at"] + poll_sec
+        key = (s.get("artist"), s.get("title"), s.get("source")) if s.get("playing") else (None, None, None)
+        totals[key] = totals.get(key, 0.0) + min(max(0.0, nxt - s["at"]), 2 * poll_sec)
+    return [{"artist": a, "title": t, "source": src, "seconds": round(sec)}
+            for (a, t, src), sec in sorted(totals.items(), key=lambda kv: -kv[1]) if sec >= 1]
 
 
 def goal_kmh(speed) -> float | None:

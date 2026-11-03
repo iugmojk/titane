@@ -256,6 +256,7 @@
   </div>
   <section class="card"><header><h2>Quand tu joues le mieux</h2><span class="sub" id="when-sub"></span></header><div id="when"></div></section>
   <section class="card"><header><h2>Par arène</h2><span class="sub" id="arenas-sub"></span></header><div id="arenas"></div></section>
+  <section class="card"><header><h2>Musique</h2><span class="sub" id="music-sub"></span></header><div id="music"></div></section>
   <section class="card"><header><h2>Lag et résultats</h2><span class="sub" id="lag-sub"></span></header><div id="lag"></div></section>
   <section class="card"><header><h2>Tes coéquipiers</h2><span class="sub" id="mates-sub"></span></header><div id="mates"></div></section>
   <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub" id="people-sub"></span>
@@ -742,6 +743,32 @@ function renderArenas() {
   $("arenas").innerHTML = `<div class="cols2">${col(list.slice(0, half))}${col(list.slice(half))}</div><div class="note">${note}</div>`;
 }
 
+/* Musique : avec ou sans, par artiste le plus écouté de la partie, par morceau */
+function renderMusic() {
+  const F = filtered(), heard = F.map((m) => [m, musicOf(m)]).filter(([, x]) => x);
+  $("music-sub").textContent = heard.length ? `${plural(heard.length, "partie", "parties")} avec la musique relevée · en grisé : moins de 5 parties` : "";
+  if (!heard.length) { $("music").innerHTML = `<div class="empty">Pas encore de musique relevée sur cette période : Luma (ou Spotify) doit tourner pendant tes parties.</div>`; return; }
+  const all = heard.map(([m]) => m), ref = rate(tally(all));
+  const withM = heard.filter(([, x]) => x.kind === "music").map(([m]) => m), without = heard.filter(([, x]) => x.kind === "silence").map(([m]) => m);
+  const tile = (ms, lbl) => { const r = rate(tally(ms)), d = avgDelta(ms);
+    return `<div class="tile"><strong>${r == null ? "—" : r + " %"}</strong><span>${lbl} · ${plural(ms.length, "partie", "parties")}</span><small>${ms.length ? `${tally(ms).w}V – ${tally(ms).l}D${d == null ? "" : ` · ${sign(d)} MMR par partie classée`}` : "&nbsp;"}</small></div>`; };
+  const artists = groupBy(heard.filter(([, x]) => x.artist), ([, x]) => x.artist);
+  const tracks = new Map();
+  for (const [m, x] of heard) for (const t of x.tracks) { if (!tracks.has(t)) tracks.set(t, []); tracks.get(t).push(m); }
+  const top = (groups, min) => [...groups].map(([k, v]) => [k, v.map((e) => Array.isArray(e) ? e[0] : e)])
+    .filter(([, ms]) => ms.length >= min).sort((a, b) => b[1].length - a[1].length).slice(0, 10);
+  const rows = (list) => list.length ? `<div class="rows">${list.map(([k, ms]) => rateRow(esc(k), ms, ref, deltaText(avgDelta(ms)))).join("")}</div>`
+    : `<div class="empty">Pas encore assez de parties.</div>`;
+  const artistList = top(artists, 2), trackList = top(tracks, 3);
+  const ex = extremes(new Map(artistList));
+  const note = (ex && ex.best[2] - ex.worst[2] >= 10
+    ? `Avec <b>${esc(ex.best[0])}</b>, tu gagnes ${ex.best[2]} % de tes parties ; avec <b>${esc(ex.worst[0])}</b>, ${ex.worst[2]} %. `
+    : "") + "Une partie compte pour l'artiste le plus écouté pendant le match. Corrélation n'est pas cause : il faut beaucoup de parties pour qu'un écart veuille dire quelque chose.";
+  $("music").innerHTML = `<div class="tiles" style="margin-top:0;grid-template-columns:repeat(2,minmax(0,1fr))">${tile(withM, "avec musique")}${tile(without, "sans musique")}</div>
+    <div class="cols2" style="margin-top:12px"><div><h3>Par artiste</h3>${rows(artistList)}</div><div><h3>Morceaux les plus écoutés en partie</h3>${rows(trackList)}</div></div>
+    <div class="note">${note}</div>`;
+}
+
 /* Seul ou en groupe, et avec quels partenaires de groupe */
 function renderParty() {
   const F = filtered(), known = F.filter((m) => partyKind(m));
@@ -965,7 +992,9 @@ function matchSheet(id) {
   const byGoals = (n) => n === 1 ? "d'un but" : `de <b>${n}</b> buts`;
   const story = !sc ? "" : sc.comeback ? `remontée après avoir été mené ${byGoals(sc.maxDeficit)}` : sc.blown ? `perdue après avoir mené ${byGoals(sc.maxLead)}`
     : `${sc.first === "us" ? "premier but pour ton équipe" : "premier but encaissé"}`;
-  const extra = (story ? `<span class="chip">${story}</span>` : "") + (pk ? `<span class="chip">${pk === "solo" ? "seul" : "en groupe"}</span>` : "")
+  const mus = musicOf(m);
+  const extra = (story ? `<span class="chip">${story}</span>` : "")
+    + (mus ? `<span class="chip">${mus.tracks.length ? `musique : <b>${esc(mus.tracks.slice(0, 3).join(" · "))}</b>` : "sans musique"}</span>` : "") + (pk ? `<span class="chip">${pk === "solo" ? "seul" : "en groupe"}</span>` : "")
     + (gap == null ? "" : `<span class="chip">adversaires <b>${sign(gap)}</b> MMR en moyenne face à ton équipe</span>`)
     + (m.hm != null ? `<span class="chip">ta frappe la plus forte <b>${fmt(m.hm)} km/h</b></span>` : "")
     + (m.lag == null ? "" : isLaggy(m) ? `<span class="chip">lag : <b>${esc(lagText(m))}</b></span>` : `<span class="chip">aucun lag mesuré</span>`);
@@ -1028,7 +1057,7 @@ $("day-all").onclick = () => {
 function render() {
   if (!S) return;
   renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
-  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderPeople(); renderDay();
+  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderMusic(); renderPeople(); renderDay();
 }
 
 window.rlStats = (data) => {
@@ -1072,6 +1101,8 @@ function demoData() {
   const POOL = [["psn:soo", "Soo-Yun"], ["xbox:speed", "Speedbatteur"], ["epic:kaiju", "Kaiju"], ["steam:blue", "BlueGoblinz"],
     ["epic:mistral", "Mistral"], ["epic:nova", "Nova"], ["steam:orage", "Orage_RL"], ["switch:pika", "PikaDrift"]];
   const SIZE = { 11: 2, 2: 2, 10: 1, 13: 3, 28: 3 };
+  const MUSIC = [["Daft Punk", "One More Time", "Aerodynamic"], ["Justice", "Genesis", "D.A.N.C.E."], ["Kavinsky", "Nightcall", "Odd Look"],
+    ["Rocket League", "Flight", "Firestarter"], ["Stromae", "Alors on danse", "Papaoutai"]];
   let mid = 0;
   for (let i = 160; i >= 0; i--) {
     if (rnd() < (i > 60 ? .6 : .35)) continue;
@@ -1108,6 +1139,8 @@ function demoData() {
           ["Champions Field (jour)", "Champions Field"], ["Utopia Coliseum", "Utopia Coliseum"], ["Neo Tokyo (arcade)", "Neo Tokyo"],
           ["Urban Central (aube)", "Urban Central"]][Math.floor(rnd() * 7)]), ps, gl,
         pt: mid < 80 ? null : pl === 10 ? 1 : rnd() < .35 ? SIZE[pl] : 1,
+        mu: mid < 150 ? null : rnd() < .2 ? [[null, null, Math.round(t - start)]]
+          : [0, 1].map(() => { const a = MUSIC[Math.floor(rnd() * MUSIC.length)]; return [a[0], a[1 + Math.floor(rnd() * 2)], Math.round((t - start) / 2)]; }),
         tc: mid > 120 ? 8 + Math.floor(rnd() * 25) : null, dd: mid > 120 ? Math.floor(rnd() * 3) : null, hm: mid > 120 ? Math.round(80 + rnd() * 75) : null,
         lag: mid < 60 ? null : rnd() < (win ? .1 : .3) ? [["figeages"], ["reseau"], ["coupure"], ["ping"], ["figeages", "reseau"]][Math.floor(rnd() * 5)] : [] });
       (points[pl] = points[pl] || []).push([at + 40, after, exact ? 0 : 1]);

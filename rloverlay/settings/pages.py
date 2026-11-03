@@ -335,6 +335,11 @@ class SettingsPages:
                      "fichier log s'appliquent au prochain démarrage de l'app ; le reste est immédiat.", "hint")
         luma_note = label("Demande que Luma tourne avec une scène appliquée. Rien n'est envoyé au jeu.",
                           "hint")
+        self.g_music = QCheckBox("Relever la musique écoutée pendant les parties, pour les statistiques")
+        self.g_music.setChecked(bool((self.cfg.get("music") or {}).get("enabled", True)))
+        music_note = label("Titre et artiste lus par Luma (sessions média de Windows), ou dans la fenêtre de "
+                           "Spotify si Luma est fermé, toutes les 5 secondes en partie. Rien ne met en pause ni ne "
+                           "change de morceau ; l'historique reste sur ce PC et n'entre pas dans l'export.", "hint")
         self.g_autostart = QCheckBox("Ouvrir RLOverlay quand Rocket League démarre")
         self.g_autostart.setChecked(bool(self.cfg.get("open_with_game", False)))
         autostart_note = label("Un petit veilleur démarre avec Windows et lance l'app à l'ouverture du jeu ; il ne "
@@ -391,6 +396,7 @@ class SettingsPages:
                            card(label("Affichage", "h2"), self.g_focus, display),
                            card(label("Connexion au jeu", "h2"), game, note),
                            card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note),
+                           card(label("Musique", "h2"), self.g_music, music_note),
                            card(label("Données", "h2"), data_row, self.export_result))
 
     # --- actions -------------------------------------------------------------------------------

@@ -31,6 +31,7 @@ from .gamepad import Gamepads
 from .lagreport import write_lag_data, write_report
 from .launchlog import LogTailer
 from .luma import LumaLink
+from .music import MusicWatcher
 from .ranks import RankTable
 from .remote_mmr import RemoteMmr
 from .statsapi import StatsApiClient
@@ -156,6 +157,7 @@ class App:
         self.probe = Probe()
         self.engine = Engine(self.store, self.ranks, self.cfg, remote=None, probe=self.probe)
         self.engine.on_goal = LumaLink(self.cfg).on_goal
+        self.music = MusicWatcher(self.cfg, self.engine.in_match, self.engine.on_music)
         self._make_remote(start=False)
 
         log_path = Path(args.log) if args.log else (
@@ -201,6 +203,7 @@ class App:
         if self.tailer:
             self.tailer.start()
         self.probe.start()
+        self.music.start()
         self.stats.start()
         self.stats_server.start()
         self._record_machine()
@@ -332,6 +335,7 @@ class App:
     def stop(self) -> None:
         self.stats.stop()
         self.probe.stop()
+        self.music.stop()
         self.stats_server.stop()
         if self.tailer:
             self.tailer.stop()

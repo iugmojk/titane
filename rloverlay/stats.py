@@ -61,6 +61,7 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
     matches, points = store.stats_rows(account["id"])
     sheets, goals, player_mmr = store.match_sheets(account["id"])
     health = store.health_by_match(account["id"])
+    music = store.music_by_match(account["id"])
 
     modes: dict[int, dict] = {}
 
@@ -95,6 +96,9 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
             "arena": arena_name(m["arena"]), "ab": arena_base(m["arena"]),
             # Seul (1), en groupe de n, en groupe de taille inconnue (0), inconnu (None)
             "pt": m["party_size"],
+            # Musique pendant la partie : [artiste, titre, secondes], artiste et titre None = sans musique ;
+            # absent si elle n'a pas été relevée
+            "mu": [[t["artist"], t["title"], t["seconds"]] for t in music[m["id"]]] if m["id"] in music else None,
             # Touches de balle, démolitions subies, frappe la plus forte (km/h) : None avant leur mesure
             "tc": m["touches"], "dd": m["demoed"], "hm": _round(m["hit_max"], 1),
             # Ce qui a pu faire laguer la partie (voir lag_reasons) ; None si elle n'a pas été mesurée

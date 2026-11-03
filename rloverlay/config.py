@@ -116,6 +116,8 @@ DEFAULTS: dict = {
     "ui_scale": 1.0,
     # Luma (éclairage du PC) : flash aux couleurs de ton équipe quand elle marque (voir luma.py)
     "luma": {"goal_flash": True, "port": 43129},
+    # Musique écoutée pendant les parties, pour les stats (lue par Luma, sinon dans la fenêtre Spotify ; music.py)
+    "music": {"enabled": True},
     # Source de secours : API publique de Tracker Network (clé TRN-Api-Key validée pour Rocket League)
     "tracker_mmr": {
         "enabled": False,

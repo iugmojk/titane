@@ -83,3 +83,13 @@ test("regroupement : clés null écartées, ordre conservé", () => {
   assert.deepEqual([...g.keys()], ["Mannfield", "Neo Tokyo"]);
   assert.equal(g.get("Mannfield").length, 2);
 });
+
+test("musique : avec ou sans, artiste le plus écouté, morceaux entendus", () => {
+  const m = match({ mu: [["Kavinsky", "Nightcall", 150], ["Justice", "Genesis", 90], ["Kavinsky", "Odd Look", 30], [null, null, 60]] });
+  const x = core.musicOf(m);
+  assert.deepEqual([x.kind, x.artist], ["music", "Kavinsky"]);
+  assert.deepEqual(x.tracks, ["Kavinsky – Nightcall", "Justice – Genesis"]);  // moins d'une minute : écarté
+  assert.equal(core.musicOf(match({ mu: [[null, null, 300], ["A", "B", 100]] })).kind, "silence");
+  assert.equal(core.musicOf(match({ mu: null })), null);
+  assert.equal(core.musicOf(match({ mu: [] })), null);
+});

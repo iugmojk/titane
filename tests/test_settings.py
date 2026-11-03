@@ -433,6 +433,15 @@ class TestSettingsWindow(unittest.TestCase):
         self.assertEqual(saved[-1]["tilt"], {"enabled": False, "losses": 5, "mmr_drop": 0})
         w.close()
 
+    def test_music_option(self):
+        saved = []
+        cfg, w = self._window(saved)
+        self.assertTrue(w.collect()["music"]["enabled"])
+        w.g_music.setChecked(False)
+        w._save()
+        self.assertFalse(saved[-1]["music"]["enabled"])
+        w.close()
+
     def test_open_with_game_and_session_card(self):
         saved, cards = [], []
         cfg, w = self._window(saved, on_session_card=lambda: cards.append(1) or Path("C:/Téléchargements/carte.png"))

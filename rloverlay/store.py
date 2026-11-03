@@ -97,6 +97,14 @@ CREATE TABLE IF NOT EXISTS match_samples (
     health_id   INTEGER PRIMARY KEY REFERENCES match_health(id) ON DELETE CASCADE,
     data        BLOB NOT NULL           -- JSON compressé (zlib) : mesures de chaque seconde, figeages bruts, carte réseau
 );
+CREATE TABLE IF NOT EXISTS match_music (
+    match_id    INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    artist      TEXT,                   -- artiste et titre vides : pas de musique (pause, rien de lancé)
+    title       TEXT,
+    source      TEXT,                   -- application : spotify, applemusic…
+    seconds     INTEGER NOT NULL        -- temps d'écoute pendant la partie
+);
+CREATE INDEX IF NOT EXISTS idx_music_match ON match_music(match_id);
 CREATE TABLE IF NOT EXISTS machine_snapshots (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     at          REAL NOT NULL,
@@ -256,7 +264,7 @@ class Store:
 
     # --- parties -----------------------------------------------------------------------------
 
-    def save_match(self, m: dict, players: list[dict], goals: list[dict] = ()) -> int:
+    def save_match(self, m: dict, players: list[dict], goals: list[dict] = (), music: list[dict] = ()) -> int:
         with self.lock, self.db:
             cur = self.db.execute(
                 "INSERT INTO matches(guid, account_id, playlist, ranked, started_at, ended_at, my_team, score_my,"
@@ -279,6 +287,10 @@ class Store:
             self.db.executemany(
                 "INSERT INTO match_goals(match_id, team, mine, speed_kmh, at) VALUES (?,?,?,?,?)",
                 [(mid, g.get("team"), int(bool(g.get("mine"))), g.get("kmh"), g["at"]) for g in goals],
+            )
+            self.db.executemany(
+                "INSERT INTO match_music(match_id, artist, title, source, seconds) VALUES (?,?,?,?,?)",
+                [(mid, t.get("artist"), t.get("title"), t.get("source"), int(t["seconds"])) for t in music],
             )
             return int(mid)
 
@@ -425,6 +437,17 @@ class Store:
                 " (SELECT MAX(g.speed_kmh) FROM match_goals g WHERE g.match_id = me.match_id AND g.mine = 1) AS fastest"
                 f" FROM match_players me WHERE me.is_me = 1 AND me.match_id IN ({marks})", match_ids).fetchall()
         return [dict(r) for r in rows]
+
+    def music_by_match(self, acc_id: str) -> dict[int, list[dict]]:
+        """Musique écoutée pendant chaque partie du compte, du morceau le plus écouté au moins écouté."""
+        q = ("SELECT mm.* FROM match_music mm JOIN matches m ON m.id = mm.match_id"
+             " WHERE m.account_id = ? ORDER BY mm.match_id, mm.seconds DESC")
+        with self.lock:
+            rows = self.db.execute(q, (acc_id,)).fetchall()
+        out: dict[int, list[dict]] = {}
+        for r in rows:
+            out.setdefault(r["match_id"], []).append(dict(r))
+        return out
 
     def health_by_match(self, acc_id: str) -> dict[int, dict]:
         """Mesures de lag de chaque partie enregistrée du compte : {id de la partie: données}."""

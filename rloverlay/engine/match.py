@@ -9,7 +9,7 @@ from ..ranks import is_ranked, playlist_key
 from ..sysprobe import summarize
 from .common import (
     QUEUE_WINDOW_SEC, REMOTE_SELF_DELAY_SEC, REMOTE_ROSTER_RETRY_SEC, PLAYER_MMR_MEMORY_SEC, MY_STATS, hit_kmh,
-    goal_kmh,
+    goal_kmh, music_totals,
 )
 
 
@@ -74,6 +74,19 @@ class MatchEvents:
             m = self.match
             if self.phase == "match" and m and not m.get("ended") and "left_at" not in m:
                 m["health"]["hitches"].append({"at": time.time(), "sec": sec})
+
+    def in_match(self) -> bool:
+        """Une partie est en cours (pour les relevés qui ne tournent que pendant le jeu)."""
+        with self.lock:
+            m = self.match
+            return self.phase == "match" and m is not None and not m.get("ended") and "left_at" not in m
+
+    def on_music(self, sample: dict) -> None:
+        """Relevé de music.MusicWatcher : {"playing", "artist", "title", "source", "at"}."""
+        with self.lock:
+            m = self.match
+            if self.phase == "match" and m and not m.get("ended") and "left_at" not in m:
+                m.setdefault("music", []).append(sample)
 
     def _on_goal(self, data: dict) -> None:
         m = self.match
@@ -326,7 +339,7 @@ class MatchEvents:
                 "mmr_before": m["mmr_before"],
                 "mmr_after": (m["mmr_before"] + est) if est is not None else None,
                 "mmr_exact": 0, "arena": m["arena"], "party_size": m["party_size"],
-            }, list(m["players"].values()), m.get("goals", []))
+            }, list(m["players"].values()), m.get("goals", []), music_totals(m.get("music", [])))
             if has_mmr:
                 self._pending_exact.append({"match_id": match_id, "playlist": pl, "ended_at": now})
                 self._pending_exact = self._pending_exact[-5:]

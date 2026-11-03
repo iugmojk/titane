@@ -114,7 +114,27 @@ function partyMates(m) {
   return m.pt === team || (m.pt === 0 && team === 2) ? mates.map((r) => r[0]) : [];
 }
 
+/* ------------------------------------------------------------------------------- musique -- */
+/* Musique d'une partie (m.mu : [artiste, titre, secondes], artiste et titre null = sans musique).
+   null si elle n'a pas été relevée. kind : "music" quand la musique couvre au moins la moitié du temps relevé ;
+   artist : l'artiste le plus écouté de la partie ; tracks : morceaux écoutés au moins MIN_TRACK_SEC. */
+const MIN_TRACK_SEC = 60;
+function musicOf(m) {
+  if (!m.mu || !m.mu.length) return null;
+  const total = m.mu.reduce((t, x) => t + x[2], 0), heard = m.mu.filter((x) => x[0] != null || x[1] != null);
+  const played = heard.reduce((t, x) => t + x[2], 0);
+  const byArtist = new Map();
+  for (const [a, , s] of heard) if (a) byArtist.set(a, (byArtist.get(a) || 0) + s);
+  const artist = [...byArtist].sort((x, y) => y[1] - x[1])[0];
+  return {
+    kind: total && played * 2 >= total ? "music" : "silence",
+    artist: artist ? artist[0] : null,
+    tracks: heard.filter((x) => x[2] >= MIN_TRACK_SEC).map(([a, t]) => `${a || "?"} – ${t || "?"}`),
+  };
+}
+
 if (typeof module !== "undefined") {
   module.exports = { isLoss, avgOf, tally, rate, isLaggy, avgDelta, groupBy, SESSION_GAP, markSessions, FATIGUE_BANDS,
-    fatigueBreak, mmrGap, GAP_BANDS, scenario, SCENARIOS, HOUR_BANDS, WEEKDAYS, hourBand, weekday, partyKind, partyMates };
+    fatigueBreak, mmrGap, GAP_BANDS, scenario, SCENARIOS, HOUR_BANDS, WEEKDAYS, hourBand, weekday, partyKind, partyMates,
+    MIN_TRACK_SEC, musicOf };
 }

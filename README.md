@@ -42,6 +42,11 @@ touche ou un bouton de manette, historique.
    - **Quand tu joues le mieux** : taux de victoires par tranche horaire et par jour (après minuit, la soirée
      compte pour la veille).
    - **Par arène** : taux de victoires par arène, variantes (nuit, orage…) regroupées.
+   - **Musique** : avec ou sans musique, par artiste le plus écouté de la partie, par morceau. La musique est
+     relevée toutes les 5 s en partie : demandée à Luma (`GET /v1/now_playing`, qui lit les sessions média de
+     Windows, Spotify d'abord), ou, si Luma est fermé ou d'une version sans cette adresse, lue dans le titre de
+     la fenêtre Spotify (« Artiste - Titre »). Rien ne met en pause ni ne change de morceau. L'historique
+     d'écoute reste dans `history.db` (`match_music`) et n'entre pas dans l'export. Option : Avancé → Musique.
    **Statistiques dans le navigateur** ouvre le même panneau sur `http://127.0.0.1:8791/`
    (port réglable : `stats_port` dans la configuration), relu à chaque retour sur l'onglet.
    Il n'écoute que ce PC : aucun autre appareil ni site ne peut le lire.
