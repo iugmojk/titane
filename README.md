@@ -97,6 +97,8 @@ Il lit la liste des processus toutes les 5 secondes, comme le Gestionnaire des t
 processus, et lance l'app quand le jeu démarre si elle ne tourne pas déjà. Il ne la ferme jamais ; si tu la
 quittes pendant une partie, elle revient au prochain lancement du jeu. Décocher retire la clé et arrête le
 veilleur. Comme pour le menu Démarrer, active-le depuis l'app lancée par `run.bat`.
+À chaque lancement du jeu, il peut aussi décharger les modèles de LM Studio (`lms unload --all`, seulement si
+LM Studio tourne ; l'appli reste ouverte), qui sinon gardent jusqu'à 10 Go de mémoire vidéo pendant les parties.
 
 **Carte de session.** Accueil → « Carte de session », ou clic droit sur l'icône → « Carte de session (image) » :
 une image 1200 × 630 de la session (bilan, MMR et rang, courbe, buts, passes, arrêts, tirs, but le plus rapide,

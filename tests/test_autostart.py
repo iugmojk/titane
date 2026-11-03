@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,12 +46,12 @@ class TestWatchLoop(unittest.TestCase):
 class TestCompanions(unittest.TestCase):
     def test_settings_read_without_rewriting_the_config(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"RLOVERLAY_HOME": d}):
-            self.assertEqual(companions.settings(), {"spotify": False, "luma": False})
+            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "unload_lmstudio": False})
             path = Path(d) / "config.json"
             path.write_text(json.dumps({"with_game": {"spotify": True}}), encoding="utf-8")
-            self.assertEqual(companions.settings(), {"spotify": True, "luma": False})
+            self.assertEqual(companions.settings(), {"spotify": True, "luma": False, "unload_lmstudio": False})
             path.write_text("{abîmé", encoding="utf-8")
-            self.assertEqual(companions.settings(), {"spotify": False, "luma": False})
+            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "unload_lmstudio": False})
             self.assertTrue(path.exists())  # la config illisible reste à sa place
 
     def test_opens_only_what_is_checked(self):
@@ -59,6 +60,27 @@ class TestCompanions(unittest.TestCase):
             companions.open_all({"spotify": False, "luma": True}, lambda exe: set())
         luma.assert_called_once()
         spotify.assert_not_called()
+
+    def test_lmstudio_unloaded_only_when_checked_and_running(self):
+        calls = []
+        run = lambda args, **kw: calls.append(args)
+        with mock.patch.object(companions, "IS_WINDOWS", True),                 mock.patch.object(companions, "lms_exe", return_value=Path("lms.exe")):
+            self.assertFalse(companions.unload_lmstudio(lambda exe: set(), run=run))
+            self.assertEqual(calls, [])  # LM Studio fermé : la commande réveillerait son service
+            self.assertTrue(companions.unload_lmstudio(lambda exe: {1} if exe == "lm studio.exe" else set(),
+                                                       run=run))
+        self.assertEqual(calls, [["lms.exe", "unload", "--all"]])
+        with mock.patch.object(companions, "unload_lmstudio") as unload,                 mock.patch.object(companions, "open_spotify"), mock.patch.object(companions, "open_luma"):
+            companions.open_all({"spotify": False, "luma": False}, lambda exe: set())
+            unload.assert_not_called()
+            companions.open_all({"unload_lmstudio": True}, lambda exe: set())
+            unload.assert_called_once()
+
+    def test_lmstudio_unload_failure_is_harmless(self):
+        def run(args, **kw):
+            raise subprocess.TimeoutExpired(args, 30)
+        with mock.patch.object(companions, "IS_WINDOWS", True),                 mock.patch.object(companions, "lms_exe", return_value=Path("lms.exe")):
+            self.assertFalse(companions.unload_lmstudio(lambda exe: {1}, run=run))
 
     def place(self, windows, placed_after):
         """Joue le placement : windows = fenêtre trouvée à chaque tour, placed_after = tours où elle est en place."""

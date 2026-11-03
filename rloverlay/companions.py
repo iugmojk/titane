@@ -1,9 +1,11 @@
 """Applis ouvertes avec Rocket League par le veilleur (voir autostart.py) : Spotify agrandi sur le 2e écran, Luma.
+Il peut aussi décharger les modèles de LM Studio, qui sinon gardent jusqu'à 10 Go de mémoire vidéo pendant les parties.
 
 Rien ne touche au jeu : Spotify est lancé par son propre exécutable puis sa fenêtre est déplacée et agrandie,
 Luma est ouvert par son raccourci du menu Démarrer (le même que celui qu'on clique), qui affiche sa fenêtre.
 La fenêtre de Luma tourne en administrateur : Windows interdit de la déplacer depuis ici, elle s'ouvre là où
-elle était.
+elle était. LM Studio est déchargé par sa propre commande (`lms unload --all`), seulement s'il tourne : la commande
+réveillerait son service sinon. L'appli reste ouverte.
 """
 
 from __future__ import annotations
@@ -21,6 +23,9 @@ from . import config
 from .winutil import IS_WINDOWS
 
 SPOTIFY_EXE = "spotify.exe"
+LMSTUDIO_EXE = "lm studio.exe"
+LMS_TIMEOUT_SEC = 30
+NO_WINDOW = 0x08000000   # CREATE_NO_WINDOW : pas de console qui clignote
 PLACE_TIMEOUT_SEC = 30   # le temps que Spotify ouvre sa fenêtre
 SETTLE_CHECKS = 4        # la fenêtre doit rester en place ce nombre de tours (Spotify remet parfois sa position)
 CHECK_SEC = 0.5
@@ -75,7 +80,10 @@ def settings() -> dict:
 
 
 def open_all(cfg: dict, pids: Callable[[str], set[int]]) -> None:
-    """Ouvre les applis cochées. Luma d'abord (rapide), puis Spotify, qu'on attend pour le placer."""
+    """Décharge LM Studio puis ouvre les applis cochées. Luma d'abord (rapide), puis Spotify, qu'on attend pour
+    le placer."""
+    if cfg.get("unload_lmstudio"):
+        unload_lmstudio(pids)
     if cfg.get("luma"):
         open_luma()
     if cfg.get("spotify"):
@@ -96,6 +104,24 @@ def open_luma() -> bool:
     if lnk is None or not IS_WINDOWS:
         return False
     os.startfile(lnk)
+    return True
+
+
+def lms_exe() -> Path | None:
+    exe = Path.home() / ".lmstudio" / "bin" / "lms.exe"
+    return exe if exe.exists() else None
+
+
+def unload_lmstudio(pids: Callable[[str], set[int]], run: Callable = subprocess.run) -> bool:
+    """Décharge tous les modèles de LM Studio s'il tourne (il reste ouvert, on les recharge à la demande)."""
+    exe = lms_exe()
+    if not IS_WINDOWS or exe is None or not pids(LMSTUDIO_EXE):
+        return False
+    try:
+        run([str(exe), "unload", "--all"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=LMS_TIMEOUT_SEC, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return False
     return True
 
 
