@@ -107,9 +107,9 @@ DEFAULTS: dict = {
     },
     # Ouvrir l'app quand Rocket League démarre (veilleur inscrit au démarrage de Windows, voir autostart.py)
     "open_with_game": False,
-    # Applis ouvertes en même temps par le veilleur : Spotify agrandi sur le 2e écran, Luma ; modèles de LM Studio
-    # déchargés pour libérer la mémoire vidéo (voir companions.py)
-    "with_game": {"spotify": False, "luma": False, "unload_lmstudio": False},
+    # Applis ouvertes en même temps par le veilleur : Spotify agrandi et Dashboard sur le 2e écran, Luma ; modèles
+    # de LM Studio déchargés pour libérer la mémoire vidéo (voir companions.py)
+    "with_game": {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False},
     # N'afficher les overlays que quand Rocket League est au premier plan
     "only_when_game_focused": True,
     # Écran utilisé (0 = principal)

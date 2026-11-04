@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
@@ -196,6 +196,11 @@ class App:
         self.backups = QTimer()
         self.backups.timeout.connect(self._backup)
         self.backups.start(BACKUP_CHECK_MS)
+        # Dashboard demandé par le veilleur au lancement du jeu (option « Ouvrir aussi ce Dashboard »)
+        self.dashboard_event = autostart.event(autostart.DASHBOARD_EVENT)
+        self.requests = QTimer()
+        self.requests.timeout.connect(self._check_requests)
+        self.requests.start(500)
 
     # ------------------------------------------------------------------------------------------
 
@@ -288,6 +293,26 @@ class App:
         self.settings_win.show()
         self.settings_win.raise_()
         self.settings_win.activateWindow()
+
+    def _check_requests(self) -> None:
+        if autostart.fired(self.dashboard_event):
+            self.open_dashboard_on_side_screen()
+
+    def open_dashboard_on_side_screen(self) -> None:
+        """Dashboard centré sur le 2e écran : sur l'écran du jeu, il passerait derrière Rocket League (Windows ne
+        laisse pas une appli d'arrière-plan prendre le premier plan)."""
+        self.open_settings()
+        primary = QGuiApplication.primaryScreen()
+        side = next((s for s in QGuiApplication.screens() if s is not primary), None)
+        if side is None:
+            return
+        win = self.settings_win
+        if win.isMaximized() or win.isMinimized():
+            win.showNormal()
+        area = side.availableGeometry()
+        frame = win.frameGeometry()
+        win.move(area.center().x() - frame.width() // 2, area.center().y() - frame.height() // 2)
+        win.raise_()
 
     def save_session_card(self) -> Path | None:
         """Carte de la session en PNG : enregistrée dans Téléchargements, copiée et ouverte. None sans partie."""

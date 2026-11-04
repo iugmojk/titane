@@ -290,6 +290,7 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
         cfg.setdefault("music", {})["enabled"] = self.g_music.isChecked()
         cfg.setdefault("with_game", {}).update(spotify=self.g_with_spotify.isChecked(),
                                                luma=self.g_with_luma.isChecked(),
+                                               dashboard=self.g_with_dashboard.isChecked(),
                                                unload_lmstudio=self.g_with_lmstudio.isChecked())
         cfg.setdefault("tilt", {}).update(enabled=self.g_tilt.isChecked(), losses=self.g_tilt_losses.value(),
                                           mmr_drop=self.g_tilt_drop.value())

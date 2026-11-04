@@ -26,6 +26,7 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE = "RLOverlay"
 APP_MUTEX = "Local\\Carbone.RLOverlay"          # tenu par l'app tant qu'elle tourne
 WATCH_MUTEX = "Local\\Carbone.RLOverlay.watch"  # un seul veilleur à la fois
+DASHBOARD_EVENT = "Local\\Carbone.RLOverlay.dashboard"  # le veilleur demande à l'app d'afficher le Dashboard
 POLL_SEC = 5
 
 TH32CS_SNAPPROCESS = 0x2
@@ -53,6 +54,11 @@ if IS_WINDOWS:
     _k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     _k32.OpenMutexW.restype = wintypes.HANDLE
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _k32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    _k32.CreateEventW.restype = wintypes.HANDLE
+    _k32.SetEvent.argtypes = [wintypes.HANDLE]
+    _k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    _k32.WaitForSingleObject.restype = wintypes.DWORD
 
 
 def processes() -> list[tuple[int, str]]:
@@ -99,6 +105,24 @@ def mutex_exists(name: str) -> bool:
         _k32.CloseHandle(h)
         return True
     return False
+
+
+def event(name: str) -> int | None:
+    """Événement nommé à réarmement automatique, partagé par le veilleur et l'app (créé par le premier venu).
+    Un signal envoyé avant que l'app l'ouvre attend qu'elle le lise."""
+    if not IS_WINDOWS:
+        return None
+    return _k32.CreateEventW(None, False, False, name) or None
+
+
+def fire(handle: int | None) -> None:
+    if handle:
+        _k32.SetEvent(handle)
+
+
+def fired(handle: int | None) -> bool:
+    """Vrai une seule fois par signal (lire l'événement le réarme)."""
+    return bool(handle) and _k32.WaitForSingleObject(handle, 0) == 0
 
 
 def pythonw() -> Path:
@@ -165,9 +189,9 @@ def launch_app() -> None:
     _spawn([str(pythonw()), "-m", "rloverlay"])
 
 
-def open_companions() -> None:
+def open_companions(dashboard: int | None = None) -> None:
     try:
-        companions.open_all(companions.settings(), pids_of)
+        companions.open_all(companions.settings(), pids_of, show_dashboard=lambda: fire(dashboard))
     except Exception:  # noqa: BLE001 — une appli introuvable ne doit pas arrêter le veilleur
         pass
 
@@ -197,6 +221,7 @@ def main() -> int:
     handle, taken = hold_mutex(WATCH_MUTEX)
     if taken:
         return 0  # un veilleur tourne déjà
+    dashboard = event(DASHBOARD_EVENT)  # gardé ouvert : un signal survit au démarrage de l'app
     watch_loop(running_exes, lambda: mutex_exists(APP_MUTEX), launch_app, lambda: registered() is not None,
-               on_game_start=open_companions)
+               on_game_start=lambda: open_companions(dashboard))
     return 0

@@ -1,4 +1,5 @@
-"""Applis ouvertes avec Rocket League par le veilleur (voir autostart.py) : Spotify agrandi sur le 2e écran, Luma.
+"""Applis ouvertes avec Rocket League par le veilleur (voir autostart.py) : Spotify agrandi sur le 2e écran, Luma,
+et le Dashboard de RLOverlay (l'app l'affiche elle-même sur le 2e écran quand le veilleur le lui demande).
 Il peut aussi décharger les modèles de LM Studio, qui sinon gardent jusqu'à 10 Go de mémoire vidéo pendant les parties.
 
 Rien ne touche au jeu : Spotify est lancé par son propre exécutable puis sa fenêtre est déplacée et agrandie,
@@ -79,15 +80,17 @@ def settings() -> dict:
     return {**config.DEFAULTS["with_game"], **(picked if isinstance(picked, dict) else {})}
 
 
-def open_all(cfg: dict, pids: Callable[[str], set[int]]) -> None:
+def open_all(cfg: dict, pids: Callable[[str], set[int]], show_dashboard: Callable[[], None] = lambda: None) -> None:
     """Décharge LM Studio puis ouvre les applis cochées. Luma d'abord (rapide), puis Spotify, qu'on attend pour
-    le placer."""
+    le placer, et le Dashboard en dernier pour qu'il passe devant Spotify sur le 2e écran."""
     if cfg.get("unload_lmstudio"):
         unload_lmstudio(pids)
     if cfg.get("luma"):
         open_luma()
     if cfg.get("spotify"):
         open_spotify(pids)
+    if cfg.get("dashboard"):
+        show_dashboard()
 
 
 def luma_shortcut() -> Path | None:

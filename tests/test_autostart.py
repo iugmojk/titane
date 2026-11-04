@@ -46,12 +46,12 @@ class TestWatchLoop(unittest.TestCase):
 class TestCompanions(unittest.TestCase):
     def test_settings_read_without_rewriting_the_config(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"RLOVERLAY_HOME": d}):
-            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "unload_lmstudio": False})
+            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False})
             path = Path(d) / "config.json"
             path.write_text(json.dumps({"with_game": {"spotify": True}}), encoding="utf-8")
-            self.assertEqual(companions.settings(), {"spotify": True, "luma": False, "unload_lmstudio": False})
+            self.assertEqual(companions.settings(), {"spotify": True, "luma": False, "dashboard": False, "unload_lmstudio": False})
             path.write_text("{abîmé", encoding="utf-8")
-            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "unload_lmstudio": False})
+            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False})
             self.assertTrue(path.exists())  # la config illisible reste à sa place
 
     def test_opens_only_what_is_checked(self):
@@ -60,6 +60,16 @@ class TestCompanions(unittest.TestCase):
             companions.open_all({"spotify": False, "luma": True}, lambda exe: set())
         luma.assert_called_once()
         spotify.assert_not_called()
+
+    def test_dashboard_comes_last_so_it_stays_in_front_of_spotify(self):
+        order = []
+        with mock.patch.object(companions, "open_luma", side_effect=lambda: order.append("luma")), \
+                mock.patch.object(companions, "open_spotify", side_effect=lambda p: order.append("spotify")):
+            companions.open_all({"spotify": True, "luma": True, "dashboard": True}, lambda exe: set(),
+                                show_dashboard=lambda: order.append("dashboard"))
+            companions.open_all({"spotify": False, "luma": False, "dashboard": False}, lambda exe: set(),
+                                show_dashboard=lambda: order.append("dashboard"))
+        self.assertEqual(order, ["luma", "spotify", "dashboard"])
 
     def test_lmstudio_unloaded_only_when_checked_and_running(self):
         calls = []
@@ -143,6 +153,14 @@ class TestWindows(unittest.TestCase):
         if target is not None:
             left, top, right, bottom = target[1]
             self.assertTrue(right > left and bottom > top)
+
+    def test_dashboard_event_is_read_once_even_if_sent_before_the_app_opens_it(self):
+        name = f"Local\\Carbone.RLOverlay.test.event.{os.getpid()}"
+        watcher = autostart.event(name)
+        autostart.fire(watcher)
+        app = autostart.event(name)  # l'app ouvre l'événement après le signal
+        self.assertTrue(autostart.fired(app))
+        self.assertFalse(autostart.fired(app))
 
     def test_named_mutex(self):
         name = f"Local\\Carbone.RLOverlay.test.{os.getpid()}"
