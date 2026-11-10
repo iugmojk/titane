@@ -62,6 +62,7 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
     sheets, goals, player_mmr = store.match_sheets(account["id"])
     health = store.health_by_match(account["id"])
     music = store.music_by_match(account["id"])
+    replays = store.replay_stats_by_match(account["id"])
 
     modes: dict[int, dict] = {}
 
@@ -101,6 +102,8 @@ def build_stats(store: Store, ranks: RankTable, account: dict | None) -> dict:
             "mu": [[t["artist"], t["title"], t["seconds"]] for t in music[m["id"]]] if m["id"] in music else None,
             # Touches de balle, démolitions subies, frappe la plus forte (km/h) : None avant leur mesure
             "tc": m["touches"], "dd": m["demoed"], "hm": _round(m["hit_max"], 1),
+            # Boost, vitesse et placement lus dans le replay (voir replays.compact) ; None sans replay sauvegardé
+            "rp": replays.get(m["id"]),
             # Ce qui a pu faire laguer la partie (voir lag_reasons) ; None si elle n'a pas été mesurée
             "lag": lag_reasons(health.get(m["id"])),
             # Feuille de match, sans toi : [id, nom, coéquipier (None si camp inconnu), score, buts,

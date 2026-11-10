@@ -1,1 +1,2 @@
 PySide6==6.12.0
+subtr-actor-py==1.5.1

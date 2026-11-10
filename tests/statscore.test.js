@@ -93,3 +93,20 @@ test("musique : avec ou sans, artiste le plus écouté, morceaux entendus", () =
   assert.equal(core.musicOf(match({ mu: null })), null);
   assert.equal(core.musicOf(match({ mu: [] })), null);
 });
+
+test("replays : les durées s'additionnent avant le calcul des parts", () => {
+  const rp = (o = {}) => ({ bt: 300, bc: 1000, bu: 900, bi: 15000, b0: 30, b100: 15, big: 12, small: 40, stolen: 3, over: 100,
+    mt: 300, dist: 4500, ss: 45, gr: 180, la: 100, ha: 20, d3: 100, n3: 120, o3: 80, bb: 200, fb: 60, lb: 40, back: 100, pt: 300, ...o });
+  assert.equal(core.replaySummary([match(), match({ rp: null })]), null);
+  const s = core.replaySummary([match({ rp: rp() }), match(), match({ rp: rp({ bt: 100, bc: 600, b0: 50 }) })]);
+  assert.equal(s.n, 2);
+  assert.equal(s.bpm, 240);          // 1 600 de boost en 400 s
+  assert.equal(s.empty, 20);         // 80 s à sec sur 400
+  assert.equal(s.avg, 75);
+  assert.equal(s.speed, 54);         // 9 000 m en 600 s
+  assert.equal(s.supersonic, 15);
+  assert.equal(s.air, 40);
+  assert.deepEqual([s.def, s.mid, s.off], [33, 40, 27]);
+  assert.equal(s.behind, 67);
+  assert.equal(s.big, 12);
+});

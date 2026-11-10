@@ -257,6 +257,7 @@
   <section class="card"><header><h2>Quand tu joues le mieux</h2><span class="sub" id="when-sub"></span></header><div id="when"></div></section>
   <section class="card"><header><h2>Par arène</h2><span class="sub" id="arenas-sub"></span></header><div id="arenas"></div></section>
   <section class="card"><header><h2>Musique</h2><span class="sub" id="music-sub"></span></header><div id="music"></div></section>
+  <section class="card"><header><h2>Boost et placement</h2><span class="sub" id="replay-sub"></span></header><div id="replay"></div></section>
   <section class="card"><header><h2>Lag et résultats</h2><span class="sub" id="lag-sub"></span></header><div id="lag"></div></section>
   <section class="card"><header><h2>Tes coéquipiers</h2><span class="sub" id="mates-sub"></span></header><div id="mates"></div></section>
   <section class="card"><header><h2>Joueurs les plus croisés</h2><span class="sub" id="people-sub"></span>
@@ -770,6 +771,31 @@ function renderMusic() {
 }
 
 /* Seul ou en groupe, et avec quels partenaires de groupe */
+/* Replays sauvegardés : boost, vitesse et placement, en victoire et en défaite */
+function renderReplays() {
+  const F = filtered(), all = replaySummary(F);
+  $("replay-sub").textContent = all ? `${plural(all.n, "partie", "parties")} avec un replay sauvegardé sur ${F.length}` : "";
+  if (!all) { $("replay").innerHTML = `<div class="empty">Aucun replay sur cette période. Le jeu n'en garde un que si tu le sauvegardes en fin de partie.</div>`; return; }
+  const W = replaySummary(F.filter((m) => m.res === "W")), L = replaySummary(F.filter(isLoss));
+  const p = (v) => v == null ? "—" : `${v} %`, n1 = (v) => v == null ? "—" : one(v), n0 = (v) => v == null ? "—" : fmt(v);
+  const tile = (val, lbl, sub) => `<div class="tile"><strong>${val}</strong><span>${lbl}</span><small>${sub || "&nbsp;"}</small></div>`;
+  const LINES = [["Boost ramassé par minute", "bpm", n0], ["Boost dépensé par minute", "used", n0], ["Boost moyen en réserve", "avg", n0],
+    ["Temps à sec", "empty", p], ["Temps à 100", "full", p], ["Boost gâché (ramassé au-delà de 100)", "wasted", p],
+    ["Gros boosts par partie", "big", n1], ["Petits boosts par partie", "small", n1], ["Gros boosts pris chez l'adversaire", "stolen", n1],
+    ["Vitesse moyenne (km/h)", "speed", n0], ["Temps en supersonique", "supersonic", p], ["Temps en l'air", "air", p],
+    ["Temps dans ton tiers défensif", "def", p], ["Temps au milieu", "mid", p], ["Temps dans le tiers offensif", "off", p],
+    ["Temps derrière la balle", "behind", p], ["Temps en dernier défenseur", "back", p]];
+  const cell = (s, k, f) => `<td class="num">${s ? f(s[k]) : "—"}</td>`;
+  $("replay").innerHTML = `<div class="tiles" style="margin-top:0">${
+      tile(n0(all.bpm), "boost ramassé par minute", `${n0(all.used)} dépensé`)}${
+      tile(p(all.empty), "du temps à sec", `${n0(all.avg)} de boost en moyenne`)}${
+      tile(p(all.supersonic), "du temps en supersonique", `${n0(all.speed)} km/h en moyenne`)}${
+      tile(p(all.behind), "du temps derrière la balle", `${p(all.def)} dans ton tiers défensif`)}</div>
+    <table class="board" style="margin-top:12px"><thead><tr><th></th><th class="num">Toutes (${all.n})</th><th class="num">Victoires (${W ? W.n : 0})</th><th class="num">Défaites (${L ? L.n : 0})</th></tr></thead>
+    <tbody>${LINES.map(([lbl, k, f]) => `<tr><td class="nm">${lbl}</td>${cell(all, k, f)}${cell(W, k, f)}${cell(L, k, f)}</tr>`).join("")}</tbody></table>
+    <div class="note">Lu dans les replays que tu sauvegardes, hors ligne. Boost sur 100. Avec peu de replays, un écart entre victoires et défaites ne veut encore rien dire.</div>`;
+}
+
 function renderParty() {
   const F = filtered(), known = F.filter((m) => partyKind(m));
   $("party-sub").textContent = known.length ? `${plural(known.length, "partie", "parties")} où l'app sait si tu étais en groupe` : "";
@@ -1057,7 +1083,7 @@ $("day-all").onclick = () => {
 function render() {
   if (!S) return;
   renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
-  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderMusic(); renderPeople(); renderDay();
+  renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderMusic(); renderReplays(); renderPeople(); renderDay();
 }
 
 window.rlStats = (data) => {
@@ -1141,6 +1167,9 @@ function demoData() {
         pt: mid < 80 ? null : pl === 10 ? 1 : rnd() < .35 ? SIZE[pl] : 1,
         mu: mid < 150 ? null : rnd() < .2 ? [[null, null, Math.round(t - start)]]
           : [0, 1].map(() => { const a = MUSIC[Math.floor(rnd() * MUSIC.length)]; return [a[0], a[1 + Math.floor(rnd() * 2)], Math.round((t - start) / 2)]; }),
+        rp: mid > 150 && rnd() < .3 ? ((d) => ({ bt: d, bc: d * (5 + rnd() * 3), bu: d * (5 + rnd() * 3), bi: d * (35 + rnd() * 20), b0: d * (.1 + rnd() * .15), b100: d * .1,
+          big: 12 + Math.floor(rnd() * 10), small: 30 + Math.floor(rnd() * 30), stolen: Math.floor(rnd() * 6), over: d * .5, mt: d, dist: d * (14 + rnd() * 3), ss: d * (.08 + rnd() * .1),
+          gr: d * .6, la: d * .35, ha: d * .05, d3: d * (win ? .3 : .42), n3: d * .35, o3: d * (win ? .35 : .23), bb: d * (.55 + rnd() * .2), fb: d * .25, lb: d * .1, back: d * .4, fwd: d * .4, pt: d }))(t - start) : null,
         tc: mid > 120 ? 8 + Math.floor(rnd() * 25) : null, dd: mid > 120 ? Math.floor(rnd() * 3) : null, hm: mid > 120 ? Math.round(80 + rnd() * 75) : null,
         lag: mid < 60 ? null : rnd() < (win ? .1 : .3) ? [["figeages"], ["reseau"], ["coupure"], ["ping"], ["figeages", "reseau"]][Math.floor(rnd() * 5)] : [] });
       (points[pl] = points[pl] || []).push([at + 40, after, exact ? 0 : 1]);

@@ -32,6 +32,7 @@ from .lagreport import write_lag_data, write_report
 from .launchlog import LogTailer
 from .luma import LumaLink
 from .music import MusicWatcher
+from .replays import ReplayWatcher, replay_dirs
 from .ranks import RankTable
 from .remote_mmr import RemoteMmr
 from .statsapi import StatsApiClient
@@ -164,6 +165,8 @@ class App:
             Path(self.cfg["launch_log_path"]) if self.cfg["launch_log_path"] else config_mod.default_launch_log())
         self.log_path = log_path
         self.tailer = LogTailer(log_path, self.engine.on_log_event) if log_path else None
+        # Replays sauvegardés : boost, vitesse et placement des parties qui en ont un
+        self.replays = ReplayWatcher(self.store, replay_dirs(log_path) if self.cfg.get("replay_stats", True) else [])
         self.stats = StatsApiClient(self.cfg["statsapi_host"], int(self.cfg["statsapi_port"]),
                                     self.engine.on_stats_event, self.engine.on_stats_status, self.engine.on_hitch)
 
@@ -209,6 +212,7 @@ class App:
             self.tailer.start()
         self.probe.start()
         self.music.start()
+        self.replays.start()
         self.stats.start()
         self.stats_server.start()
         self._record_machine()
@@ -361,6 +365,7 @@ class App:
         self.stats.stop()
         self.probe.stop()
         self.music.stop()
+        self.replays.stop()
         self.stats_server.stop()
         if self.tailer:
             self.tailer.stop()

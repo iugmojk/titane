@@ -133,8 +133,30 @@ function musicOf(m) {
   };
 }
 
+/* Boost, vitesse et placement sur les parties qui ont un replay (m.rp : durées en secondes, boost sur 100,
+   distance en mètres). Les durées sont additionnées avant de calculer les parts : une longue partie pèse
+   plus qu'une courte. null sans aucun replay. */
+function replaySummary(ms) {
+  const rs = ms.map((m) => m.rp).filter(Boolean);
+  if (!rs.length) return null;
+  const sum = (k) => rs.reduce((t, r) => t + (r[k] || 0), 0);
+  const pct = (a, b) => b ? Math.round(a / b * 100) : null;
+  const per = (a, b) => b ? a / b : null;
+  const bt = sum("bt"), mt = sum("mt"), thirds = sum("d3") + sum("n3") + sum("o3"), ball = sum("bb") + sum("fb") + sum("lb");
+  const ground = sum("gr"), air = sum("la") + sum("ha");
+  return {
+    n: rs.length,
+    bpm: per(sum("bc"), bt / 60), used: per(sum("bu"), bt / 60), avg: per(sum("bi"), bt),
+    empty: pct(sum("b0"), bt), full: pct(sum("b100"), bt), wasted: pct(sum("over"), sum("bc")),
+    big: sum("big") / rs.length, small: sum("small") / rs.length, stolen: sum("stolen") / rs.length,
+    speed: mt ? sum("dist") / mt * 3.6 : null, supersonic: pct(sum("ss"), mt), air: pct(air, ground + air),
+    def: pct(sum("d3"), thirds), mid: pct(sum("n3"), thirds), off: pct(sum("o3"), thirds),
+    behind: pct(sum("bb"), ball), back: pct(sum("back"), sum("pt")),
+  };
+}
+
 if (typeof module !== "undefined") {
   module.exports = { isLoss, avgOf, tally, rate, isLaggy, avgDelta, groupBy, SESSION_GAP, markSessions, FATIGUE_BANDS,
     fatigueBreak, mmrGap, GAP_BANDS, scenario, SCENARIOS, HOUR_BANDS, WEEKDAYS, hourBand, weekday, partyKind, partyMates,
-    MIN_TRACK_SEC, musicOf };
+    MIN_TRACK_SEC, musicOf, replaySummary };
 }

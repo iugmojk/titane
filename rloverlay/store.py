@@ -105,6 +105,17 @@ CREATE TABLE IF NOT EXISTS match_music (
     seconds     INTEGER NOT NULL        -- temps d'écoute pendant la partie
 );
 CREATE INDEX IF NOT EXISTS idx_music_match ON match_music(match_id);
+CREATE TABLE IF NOT EXISTS replays (
+    name        TEXT PRIMARY KEY,       -- nom du fichier .replay
+    mtime       REAL NOT NULL,
+    size        INTEGER NOT NULL,
+    start       REAL,                   -- début de la partie d'après le replay ; NULL : illisible ou trop ancien
+    score0      INTEGER,
+    score1      INTEGER,
+    match_id    INTEGER REFERENCES matches(id) ON DELETE SET NULL,  -- NULL : pas (encore) rattaché à une partie
+    data        TEXT                    -- JSON {id du joueur: stats de replays.compact} ; NULL : illisible
+);
+CREATE INDEX IF NOT EXISTS idx_replays_match ON replays(match_id);
 CREATE TABLE IF NOT EXISTS machine_snapshots (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     at          REAL NOT NULL,
@@ -456,6 +467,66 @@ class Store:
         with self.lock:
             rows = self.db.execute(q, (acc_id,)).fetchall()
         return {r["match_id"]: json.loads(r["data"]) for r in rows}
+
+    # --- replays sauvegardés (boost, vitesse, placement) -------------------------------------------
+
+    def replay_files(self) -> dict[str, tuple[float, int]]:
+        """Replays déjà lus : {nom: (date de modification, taille)}."""
+        with self.lock:
+            rows = self.db.execute("SELECT name, mtime, size FROM replays").fetchall()
+        return {r["name"]: (r["mtime"], r["size"]) for r in rows}
+
+    def save_replay(self, name: str, mtime: float, size: int, parsed: dict | None) -> None:
+        """parsed : résultat de replays.summarize, ou None pour un fichier illisible (il ne sera pas relu)."""
+        start = parsed["start"] if parsed else None
+        s0, s1 = parsed["scores"] if parsed else (None, None)
+        data = json.dumps(parsed["players"], separators=(",", ":")) if parsed else None
+        with self.lock, self.db:
+            self.db.execute(
+                "INSERT INTO replays(name, mtime, size, start, score0, score1, match_id, data)"
+                " VALUES (?,?,?,?,?,?,NULL,?) ON CONFLICT(name) DO UPDATE SET mtime = excluded.mtime,"
+                " size = excluded.size, start = excluded.start, score0 = excluded.score0,"
+                " score1 = excluded.score1, match_id = NULL, data = excluded.data",
+                (name, mtime, size, start, s0, s1, data))
+
+    def unlinked_replays(self) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute("SELECT name, start, score0, score1 FROM replays"
+                                   " WHERE match_id IS NULL AND start IS NOT NULL AND data IS NOT NULL").fetchall()
+        return [dict(r) for r in rows]
+
+    def replay_candidates(self) -> list[dict]:
+        """Parties terminées qui n'ont pas encore de replay."""
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT id, started_at, my_team, score_my, score_opp FROM matches WHERE ended_at IS NOT NULL"
+                " AND id NOT IN (SELECT match_id FROM replays WHERE match_id IS NOT NULL)").fetchall()
+        return [dict(r) for r in rows]
+
+    def link_replay(self, name: str, match_id: int) -> bool:
+        """Rattache un replay à une partie ; False si un autre replay l'a déjà prise."""
+        with self.lock, self.db:
+            taken = self.db.execute("SELECT 1 FROM replays WHERE match_id = ?", (match_id,)).fetchone()
+            if taken:
+                return False
+            self.db.execute("UPDATE replays SET match_id = ? WHERE name = ?", (match_id, name))
+        return True
+
+    def replay_stats_by_match(self, acc_id: str) -> dict[int, dict]:
+        """Tes stats de replay par partie du compte : {id de la partie: stats}."""
+        q = ("SELECT r.match_id, r.data FROM replays r JOIN matches m ON m.id = r.match_id"
+             " WHERE m.account_id = ? AND r.data IS NOT NULL")
+        with self.lock:
+            try:
+                rows = self.db.execute(q, (acc_id,)).fetchall()
+            except sqlite3.OperationalError:  # base en lecture seule pas encore mise à jour par l'app
+                return {}
+        out = {}
+        for r in rows:
+            mine = json.loads(r["data"]).get(acc_id)
+            if mine:
+                out[r["match_id"]] = mine
+        return out
 
     # --- panneau de statistiques ---------------------------------------------------------------
 

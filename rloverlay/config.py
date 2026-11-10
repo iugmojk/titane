@@ -83,6 +83,8 @@ DEFAULTS: dict = {
     "stats_port": 8791,
     # Laisser vide = détection automatique de Documents\My Games\Rocket League\TAGame\Logs\Launch.log
     "launch_log_path": "",
+    # Lire les replays sauvegardés (boost, vitesse, placement) pour les statistiques
+    "replay_stats": True,
     # Compter aussi les parties casual dans les victoires / défaites / séries
     "count_casual": True,
     # Un seul style pour tous les overlays (voir STYLES)
