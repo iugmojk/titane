@@ -155,8 +155,37 @@ function replaySummary(ms) {
   };
 }
 
+/* Prévision du prochain rang d'un mode classé, au rythme récent. pts : relevés [instant (s), MMR, approx]
+   triés ; thresholds : bas de chaque rang (estimations communautaires, comme le reste de l'app).
+   Rythme = MMR gagné par partie et parties par jour sur les FORECAST_DAYS derniers jours ; pas de date
+   si la tendance ne monte pas ou s'il y a trop peu de parties pour dire quoi que ce soit. */
+const FORECAST_DAYS = 30, FORECAST_MIN_GAMES = 10, FORECAST_MIN_GAIN = 0.5, FORECAST_MAX_DAYS = 365;
+function rankForecast(pts, thresholds, now) {
+  if (!pts || !pts.length || !thresholds || !thresholds.length) return null;
+  const current = pts[pts.length - 1][1];
+  const next = thresholds.filter((t) => t.mmr > current).sort((a, b) => a.mmr - b.mmr)[0];
+  if (!next) return { top: true };
+  const out = { next: next.name, family: next.family, nextMmr: next.mmr, gap: Math.ceil(next.mmr - current) };
+  const t0 = now - FORECAST_DAYS * 86400;
+  const recent = pts.filter((p) => p[0] >= t0);
+  const before = pts.filter((p) => p[0] < t0);
+  const base = before.length ? before[before.length - 1] : recent[0];
+  out.games = recent.length;
+  if (recent.length < FORECAST_MIN_GAMES) return { ...out, reason: "peu" };
+  const span = Math.max(1, Math.min(FORECAST_DAYS, (now - (before.length ? t0 : recent[0][0])) / 86400));
+  // Sans relevé avant la fenêtre, le premier relevé récent sert de départ : une partie de moins compte.
+  out.perGame = (current - base[1]) / (recent.length - (before.length ? 0 : 1));
+  out.perDay = recent.length / span;
+  if (out.perGame < FORECAST_MIN_GAIN) return { ...out, reason: out.perGame <= -FORECAST_MIN_GAIN ? "baisse" : "stable" };
+  out.gamesLeft = Math.ceil(out.gap / out.perGame);
+  const days = out.gamesLeft / out.perDay;
+  if (days > FORECAST_MAX_DAYS) return { ...out, reason: "loin" };
+  out.eta = now + days * 86400;
+  return out;
+}
+
 if (typeof module !== "undefined") {
   module.exports = { isLoss, avgOf, tally, rate, isLaggy, avgDelta, groupBy, SESSION_GAP, markSessions, FATIGUE_BANDS,
     fatigueBreak, mmrGap, GAP_BANDS, scenario, SCENARIOS, HOUR_BANDS, WEEKDAYS, hourBand, weekday, partyKind, partyMates,
-    MIN_TRACK_SEC, musicOf, replaySummary };
+    MIN_TRACK_SEC, musicOf, replaySummary, FORECAST_DAYS, rankForecast };
 }

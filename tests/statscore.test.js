@@ -110,3 +110,38 @@ test("replays : les durées s'additionnent avant le calcul des parts", () => {
   assert.equal(s.behind, 67);
   assert.equal(s.big, 12);
 });
+
+test("prévision de rang : date au rythme des 30 derniers jours", () => {
+  const th = [{ name: "Diamond II", family: "diamond", mmr: 1000 }, { name: "Diamond III", family: "diamond", mmr: 1060 },
+    { name: "Champion I", family: "champion", mmr: 1140 }];
+  // Un relevé avant la fenêtre (980), puis 20 parties en 20 jours : +2 MMR par partie, une partie par jour
+  const pts = [[T - 40 * DAY, 980, 0], ...Array.from({ length: 20 }, (_, i) => [T - (19 - i) * DAY, 982 + 2 * i, 0])];
+  const f = core.rankForecast(pts, th, T);
+  assert.equal(f.next, "Diamond III");
+  assert.equal(f.gap, 40);                 // 1020 → 1060
+  assert.equal(f.games, 20);
+  assert.equal(f.perGame, 2);
+  assert.equal(f.gamesLeft, 20);
+  assert.ok(Math.abs(f.perDay - 20 / 30) < 1e-9);
+  assert.equal(Math.round((f.eta - T) / DAY), 30);
+});
+
+test("prévision de rang : pas de date sans tendance ni assez de parties", () => {
+  const th = [{ name: "Diamond III", family: "diamond", mmr: 1060 }];
+  const flat = Array.from({ length: 12 }, (_, i) => [T - i * DAY, i % 2 ? 1001 : 999, 0]).reverse();
+  assert.equal(core.rankForecast(flat, th, T).reason, "stable");
+  const down = Array.from({ length: 12 }, (_, i) => [T - (11 - i) * DAY, 1040 - 3 * i, 0]);
+  assert.equal(core.rankForecast(down, th, T).reason, "baisse");
+  const few = Array.from({ length: 5 }, (_, i) => [T - (4 - i) * DAY, 1000 + 5 * i, 0]);
+  const r = core.rankForecast(few, th, T);
+  assert.equal(r.reason, "peu");
+  assert.equal(r.gap, 40);
+  const slow = Array.from({ length: 12 }, (_, i) => [T - (11 - i) * 2.5 * DAY, 1000 + 0.6 * i, 0]);
+  assert.equal(core.rankForecast(slow, [{ name: "Champion I", family: "champion", mmr: 1400 }], T).reason, "loin");
+});
+
+test("prévision de rang : sommet atteint ou données absentes", () => {
+  assert.deepEqual(core.rankForecast([[T, 2000, 0]], [{ name: "Grand Champion III", mmr: 1900 }], T), { top: true });
+  assert.equal(core.rankForecast([], [{ mmr: 1 }], T), null);
+  assert.equal(core.rankForecast([[T, 1000, 0]], null, T), null);
+});

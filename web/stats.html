@@ -233,6 +233,7 @@
     <header><h2 id="curve-title">Évolution du MMR</h2>
       <div class="legend"><span><i></i>MMR réel</span><span><i class="dash"></i>saisi à la main</span><span class="sub" id="curve-sub"></span></div></header>
     <div id="curve"></div>
+    <p class="note" id="forecast" hidden></p>
   </section>
   <section class="card">
     <header><h2>Jours joués</h2><span class="sub" id="heat-sub"></span></header>
@@ -388,6 +389,25 @@ function renderKpis() {
       <span class="sub">${pk ? `le ${dayLabel(keyOf(new Date(pk.at * 1000)), { day: "numeric", month: "long" })}${mm.peak_rank ? " · " + rankText(mm.peak_rank) : ""}` : "pas encore de relevé"}</span></article>
     <article class="card kpi"><span class="lbl">MMR sur la période${tag}</span><span class="val ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d == null ? "—" : sign(d)}</span>
       <span class="sub">${d == null ? "pas de relevé" : ui.period ? `sur ${ui.period} jours` : "depuis le premier relevé"}</span></article>`;
+}
+
+/* Prochain rang au rythme des 30 derniers jours (statscore.js rankForecast) ; mode classé seulement */
+function renderForecast() {
+  const mm = mmrMode(), box = $("forecast");
+  const f = mm && mm.thresholds ? rankForecast(S.points[mm.id] || [], mm.thresholds, Date.now() / 1000) : null;
+  box.hidden = !f;
+  if (!f) return;
+  if (f.top) { box.innerHTML = "Tu es au rang le plus haut du barème."; return; }
+  const head = `Prochain rang : <b>${esc(f.next)}</b> dans ${plural(f.gap, "point", "points")} de MMR.`;
+  const pace = f.perGame != null ? `${f.perGame > 0 ? "+" : "−"}${one(Math.abs(f.perGame))} MMR par partie, ${one(f.perDay)} partie${f.perDay >= 2 ? "s" : ""} par jour` : "";
+  const tail = {
+    peu: ` Trop peu de parties classées ces ${FORECAST_DAYS} derniers jours (${f.games}) pour estimer une date.`,
+    stable: ` Ta tendance sur ${FORECAST_DAYS} jours est stable (${pace}) : pas de date à annoncer.`,
+    baisse: ` Ta tendance sur ${FORECAST_DAYS} jours est en baisse (${pace}) : pas de date à annoncer.`,
+    loin: ` Au rythme des ${FORECAST_DAYS} derniers jours (${pace}), il faudrait plus d'un an.`,
+  }[f.reason];
+  box.innerHTML = head + (tail || ` Environ <b>${plural(f.gamesLeft, "partie", "parties")}</b> au rythme des ${FORECAST_DAYS} derniers jours (${pace}) : vers le <b>${dayLabel(keyOf(new Date(f.eta * 1000)), { day: "numeric", month: "long" })}</b>.`)
+    + ` <span class="faint">Estimation : les seuils de rang sont communautaires.</span>`;
 }
 
 /* ------------------------------------------------------------------------------ courbe de MMR -- */
@@ -1082,7 +1102,7 @@ $("day-all").onclick = () => {
 
 function render() {
   if (!S) return;
-  renderFilters(); renderKpis(); renderCurve(); renderHeat(); renderStreaks();
+  renderFilters(); renderKpis(); renderCurve(); renderForecast(); renderHeat(); renderStreaks();
   renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderMusic(); renderReplays(); renderPeople(); renderDay();
 }
 
