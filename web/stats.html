@@ -770,7 +770,6 @@ function renderMusic() {
     <div class="note">${note}</div>`;
 }
 
-/* Seul ou en groupe, et avec quels partenaires de groupe */
 /* Replays sauvegardés : boost, vitesse et placement, en victoire et en défaite */
 function renderReplays() {
   const F = filtered(), all = replaySummary(F);
@@ -796,6 +795,7 @@ function renderReplays() {
     <div class="note">Lu dans les replays que tu sauvegardes, hors ligne. Boost sur 100. Avec peu de replays, un écart entre victoires et défaites ne veut encore rien dire.</div>`;
 }
 
+/* Seul ou en groupe, et avec quels partenaires de groupe */
 function renderParty() {
   const F = filtered(), known = F.filter((m) => partyKind(m));
   $("party-sub").textContent = known.length ? `${plural(known.length, "partie", "parties")} où l'app sait si tu étais en groupe` : "";
