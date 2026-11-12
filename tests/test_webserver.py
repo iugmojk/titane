@@ -39,6 +39,20 @@ class TestStatsServer(unittest.TestCase):
         self.assertEqual(json.loads(body)["rank_icons"], {"16": "/ranks/16.png"})
         self.assertEqual(self.get("/ranks/16.png")[1:], ("image/png", b"\x89PNG-test"))
 
+    def test_extras_are_served_by_simple_name_only(self):
+        from rloverlay import webserver
+        extras = webserver.WEB_DIR / "extras"
+        probe = extras / "zz-sonde-test.js"
+        extras.mkdir(exist_ok=True)
+        probe.write_text("// sonde", encoding="utf-8")
+        try:
+            self.assertEqual(self.get("/extras/zz-sonde-test.js")[:2], (200, "text/javascript; charset=utf-8"))
+        finally:
+            probe.unlink()
+        for path in ("/extras/zz-sonde-test.js", "/extras/../stats.html", "/extras/..%2Fstats.html",
+                     "/extras/Majuscule.js", "/extras/nom.py"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
     def test_everything_else_is_refused(self):
         for path in ("/ranks/16.webp", "/ranks/3.png", "/../rloverlay/app.py", "/overlay.html", "/web/stats.html"):
             self.assertEqual(self.get(path)[0], 404, path)

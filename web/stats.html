@@ -279,6 +279,9 @@ const PERIODS = [[7, "7 j"], [30, "30 j"], [90, "90 j"], [0, "Tout"]];
 const DIVISION_STARTS = [0, 0.16, 0.43, 0.72], DIVISIONS = ["I", "II", "III", "IV"];
 const DAY = 86400;
 let S = null;                       // données reçues
+// Fonctions ajoutées dans web/extras/ (une par fichier) : chacune s'inscrit ici et se redessine avec la page.
+const RL_EXTRAS = [];
+function rlExtra(draw) { RL_EXTRAS.push(draw); if (S) draw(); }
 const ui = { mode: null, period: 30, day: null, open: new Set(), clean: false };  // open : parties dépliées du jour ; clean : sans les parties perturbées
 
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -1104,6 +1107,7 @@ function render() {
   if (!S) return;
   renderFilters(); renderKpis(); renderCurve(); renderForecast(); renderHeat(); renderStreaks();
   renderPatterns(); renderModeRows(); renderPerf(); renderGap(); renderFatigue(); renderLag(); renderMates(); renderScenario(); renderParty(); renderWhen(); renderArenas(); renderMusic(); renderReplays(); renderPeople(); renderDay();
+  RL_EXTRAS.forEach((draw) => draw());
 }
 
 window.rlStats = (data) => {
@@ -1224,5 +1228,15 @@ if (params.has("demo")) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
 }
 </script>
+<!-- Fonctions du lot du 2026-11-12, une par ligne : retirer une ligne coupe sa fonction. -->
+<!-- T1 -->
+
+<!-- T2 -->
+
+<!-- T3 -->
+
+<!-- T4 -->
+
+<!-- T5 -->
 </body>
 </html>

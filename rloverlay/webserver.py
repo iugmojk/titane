@@ -12,6 +12,7 @@ import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import re
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from urllib.parse import urlsplit
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PAGES = {"/": "stats.html", "/stats": "stats.html", "/stats.html": "stats.html",
          "/common.js": "common.js", "/common.css": "common.css", "/statscore.js": "statscore.js"}
+EXTRA_NAME = re.compile(r"^[a-z0-9-]+\.js$")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
          ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".jpg": "image/jpeg"}
@@ -84,6 +86,12 @@ class _Handler(BaseHTTPRequestHandler):
         if path in PAGES:
             f = WEB_DIR / PAGES[path]
             return self._send(200, f.read_bytes(), f.suffix)
+        if path.startswith("/extras/"):
+            # Fonctions ajoutées au panneau, une par fichier (web/extras/*.js) : nom simple, pas de chemin
+            name = path[len("/extras/"):]
+            f = WEB_DIR / "extras" / name
+            if EXTRA_NAME.match(name) and f.is_file():
+                return self._send(200, f.read_bytes(), f.suffix)
         if path.startswith("/ranks/"):
             name = path[len("/ranks/"):]
             tier, _, ext = name.partition(".")
