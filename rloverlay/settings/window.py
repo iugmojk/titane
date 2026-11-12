@@ -291,7 +291,9 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
         cfg.setdefault("with_game", {}).update(spotify=self.g_with_spotify.isChecked(),
                                                luma=self.g_with_luma.isChecked(),
                                                dashboard=self.g_with_dashboard.isChecked(),
-                                               unload_lmstudio=self.g_with_lmstudio.isChecked())
+                                               unload_lmstudio=self.g_with_lmstudio.isChecked(),
+                                               pause_yoru=self.g_with_yoru.isChecked(),
+                                               luma_profile=self.g_with_luma_profile.currentData() or "")
         cfg.setdefault("tilt", {}).update(enabled=self.g_tilt.isChecked(), losses=self.g_tilt_losses.value(),
                                           mmr_drop=self.g_tilt_drop.value())
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),

@@ -111,7 +111,10 @@ DEFAULTS: dict = {
     "open_with_game": False,
     # Applis ouvertes en même temps par le veilleur : Spotify agrandi et Dashboard sur le 2e écran, Luma ; modèles
     # de LM Studio déchargés pour libérer la mémoire vidéo (voir companions.py)
-    "with_game": {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False},
+    # Mode jeu (voir gamemode.py) : upscale manga de Yoru en pause et profil Luma (id, "" = inchangé) le temps
+    # de la partie, puis retour à l'état d'avant
+    "with_game": {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False,
+                  "pause_yoru": False, "luma_profile": ""},
     # N'afficher les overlays que quand Rocket League est au premier plan
     "only_when_game_focused": True,
     # Écran utilisé (0 = principal)

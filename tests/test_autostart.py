@@ -46,12 +46,14 @@ class TestWatchLoop(unittest.TestCase):
 class TestCompanions(unittest.TestCase):
     def test_settings_read_without_rewriting_the_config(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"RLOVERLAY_HOME": d}):
-            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False})
+            off = {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False,
+                   "pause_yoru": False, "luma_profile": ""}
+            self.assertEqual(companions.settings(), off)
             path = Path(d) / "config.json"
             path.write_text(json.dumps({"with_game": {"spotify": True}}), encoding="utf-8")
-            self.assertEqual(companions.settings(), {"spotify": True, "luma": False, "dashboard": False, "unload_lmstudio": False})
+            self.assertEqual(companions.settings(), {**off, "spotify": True})
             path.write_text("{abîmé", encoding="utf-8")
-            self.assertEqual(companions.settings(), {"spotify": False, "luma": False, "dashboard": False, "unload_lmstudio": False})
+            self.assertEqual(companions.settings(), off)
             self.assertTrue(path.exists())  # la config illisible reste à sa place
 
     def test_opens_only_what_is_checked(self):

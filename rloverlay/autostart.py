@@ -12,12 +12,13 @@ from __future__ import annotations
 import ctypes
 import subprocess
 import sys
+import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
 
-from . import companions
+from . import companions, gamemode
 from .winutil import GAME_EXE, IS_WINDOWS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -196,9 +197,24 @@ def open_companions(dashboard: int | None = None) -> None:
         pass
 
 
+def start_game_mode() -> None:
+    try:
+        gamemode.start(companions.settings())
+    except Exception:  # noqa: BLE001 — Yoru ou Luma introuvables ne doivent pas arrêter le veilleur
+        pass
+
+
+def stop_game_mode() -> None:
+    try:
+        gamemode.stop(companions.settings())
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def watch_loop(exes: Callable[[], set[str]], app_running: Callable[[], bool], launch: Callable[[], None],
                enabled: Callable[[], bool], sleep: Callable[[float], None] = time.sleep,
-               rounds: int | None = None, on_game_start: Callable[[], None] = lambda: None) -> None:
+               rounds: int | None = None, on_game_start: Callable[[], None] = lambda: None,
+               on_game_stop: Callable[[], None] = lambda: None) -> None:
     """Lance l'app quand le jeu apparaît (un front montant : si tu quittes l'app pendant que le jeu tourne,
     elle n'est pas relancée avant le prochain démarrage du jeu), puis les applis qui vont avec (Spotify,
     Luma), même si l'app tournait déjà. S'arrête quand l'option est décochée."""
@@ -212,6 +228,8 @@ def watch_loop(exes: Callable[[], set[str]], app_running: Callable[[], bool], la
             if not app_running():
                 launch()
             on_game_start()
+        elif was_running and not game:
+            on_game_stop()
         was_running = game
         sleep(POLL_SEC)
         n += 1
@@ -222,6 +240,9 @@ def main() -> int:
     if taken:
         return 0  # un veilleur tourne déjà
     dashboard = event(DASHBOARD_EVENT)  # gardé ouvert : un signal survit au démarrage de l'app
+    # Le mode jeu attend parfois Luma (jusqu'à 30 s) : dans un fil à part, pour que le veilleur continue de voir le jeu.
     watch_loop(running_exes, lambda: mutex_exists(APP_MUTEX), launch_app, lambda: registered() is not None,
-               on_game_start=lambda: open_companions(dashboard))
+               on_game_start=lambda: (open_companions(dashboard),
+                                      threading.Thread(target=start_game_mode, daemon=True).start()),
+               on_game_stop=stop_game_mode)
     return 0

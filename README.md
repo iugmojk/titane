@@ -100,6 +100,13 @@ veilleur. Comme pour le menu Démarrer, active-le depuis l'app lancée par `run.
 À chaque lancement du jeu, il peut aussi décharger les modèles de LM Studio (`lms unload --all`, seulement si
 LM Studio tourne ; l'appli reste ouverte), qui sinon gardent jusqu'à 10 Go de mémoire vidéo pendant les parties.
 
+**Mode jeu.** Le veilleur pilote aussi les autres projets le temps d'une partie (`rloverlay/gamemode.py`), si
+c'est coché dans Paramètres → Démarrage : l'upscale manga de Yoru se met en pause et rend la mémoire vidéo
+(`POST 127.0.0.1:8766/v1/gaming`), et Luma passe sur le profil choisi (`POST 127.0.0.1:43129/v1/actions`).
+À la fermeture du jeu, Yoru reprend et Luma revient au profil d'avant, sauf si tu en as changé entre-temps
+(profil d'avant noté dans `%APPDATA%\RLOverlay\with_game_state.json`). Yoru ou Luma fermés ne gênent rien ;
+une pause de Yoru oubliée expire seule au bout de 6 h. Hafnium affiche « Mode jeu » sur son accueil.
+
 **Carte de session.** Accueil → « Carte de session », ou clic droit sur l'icône → « Carte de session (image) » :
 une image 1200 × 630 de la session (bilan, MMR et rang, courbe, buts, passes, arrêts, tirs, but le plus rapide,
 frappe la plus forte), copiée dans le presse-papiers pour la coller dans Discord et enregistrée dans

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from .. import APP_NAME, config as config_mod
+from .. import APP_NAME, config as config_mod, gamemode
 from ..config import ACTION_LABELS, ANCHORS, ANCHOR_LABELS, OVERLAY_LABELS, STYLES
 from ..gamepad import binding_label
 from .theme import PREVIEW_FOR
@@ -354,12 +354,27 @@ class SettingsPages:
         self.g_with_dashboard.setChecked(bool(with_game.get("dashboard", False)))
         self.g_with_lmstudio = QCheckBox("Décharger les modèles de LM Studio")
         self.g_with_lmstudio.setChecked(bool(with_game.get("unload_lmstudio", False)))
-        for box in (self.g_with_spotify, self.g_with_luma, self.g_with_dashboard, self.g_with_lmstudio):
+        self.g_with_yoru = QCheckBox("Mettre en pause l'upscale manga de Yoru pendant la partie")
+        self.g_with_yoru.setChecked(bool(with_game.get("pause_yoru", False)))
+        # Profils lus dans Luma à l'ouverture des paramètres ; Luma fermé : le choix enregistré reste proposé.
+        self.g_with_luma_profile = QComboBox()
+        self.g_with_luma_profile.addItem("Profil Luma pendant la partie : ne pas changer", "")
+        saved_profile = str(with_game.get("luma_profile") or "")
+        profiles = gamemode.luma_profiles()
+        for p in profiles:
+            self.g_with_luma_profile.addItem(f"Profil Luma pendant la partie : {p.get('name') or p['id']}", str(p["id"]))
+        if saved_profile and self.g_with_luma_profile.findData(saved_profile) < 0:
+            self.g_with_luma_profile.addItem(f"Profil Luma pendant la partie : {saved_profile} (Luma fermé)", saved_profile)
+        self.g_with_luma_profile.setCurrentIndex(max(0, self.g_with_luma_profile.findData(saved_profile)))
+        for box in (self.g_with_spotify, self.g_with_luma, self.g_with_dashboard, self.g_with_lmstudio,
+                    self.g_with_yoru, self.g_with_luma_profile):
             self.g_autostart.toggled.connect(box.setEnabled)
             box.setEnabled(self.g_autostart.isChecked())
         with_game_note = label("À chaque lancement du jeu, même si RLOverlay est déjà ouvert. Avec un seul écran, "
                                "Spotify s'ouvre sans être déplacé. Luma s'ouvre là où tu l'as laissé. LM Studio reste "
-                               "ouvert : ses modèles libèrent la mémoire vidéo et se rechargent quand tu t'en sers.",
+                               "ouvert : ses modèles libèrent la mémoire vidéo et se rechargent quand tu t'en sers. À la fin de la "
+                               "partie, Yoru reprend l'upscale et Luma revient au profil d'avant, sauf si tu en as "
+                               "changé entre-temps.",
                                "hint")
         self.g_casual = QCheckBox("Inclure les parties casual dans les statistiques de session")
         self.g_casual.setChecked(bool(self.cfg.get("count_casual", True)))
@@ -399,7 +414,7 @@ class SettingsPages:
                            card(label("Pause conseillée", "h2"), self.g_tilt, tilt_fields, tilt_note),
                            card(label("Démarrage", "h2"), self.g_autostart, autostart_note,
                                 self.g_with_spotify, self.g_with_luma, self.g_with_dashboard, self.g_with_lmstudio,
-                                with_game_note),
+                                self.g_with_yoru, self.g_with_luma_profile, with_game_note),
                            card(label("Affichage", "h2"), self.g_focus, display),
                            card(label("Connexion au jeu", "h2"), game, note),
                            card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note),
