@@ -321,6 +321,13 @@ Le panneau de statistiques a la même démo : `http://localhost:8790/web/stats.h
 (sans affichage) sont dans `web/statscore.js`, testés par `tests/statscore.test.js` avec Node.js : la suite
 Python les lance si `node` est installé, sinon ce test est sauté.
 
+Cartes ajoutées le 2026-11-12, une par fichier dans `web/extras/` (calcul et dessin, test dans
+`tests/<nom>.test.js`) : forme récente (`forme.js`), cette semaine et la précédente (`semaine.js`), parties par
+rang (`rangs.js`), records (`records.js`), mois par mois (`mois.js`), après une série de défaites (`serie.js`),
+quand tu marques (`minutes.js`), matchs serrés ou larges (`ecarts.js`). Chacune s'inscrit par `rlExtra(dessin)`
+et se redessine avec la page. Pour en couper une sans Git : retirer sa ligne `<!-- Tn --><script …>` de
+`web/stats.html` ; le serveur local ne sert que des noms simples de `web/extras/`.
+
 Le moteur (`rloverlay/engine/`) est en trois parties : `core.py` (état partagé, log, serveur MMR, session),
 `match.py` (match en cours) et `view.py` (ce qu'affichent les overlays). La fenêtre des paramètres
 (`rloverlay/settings/`) : `window.py`, `home.py` (accueil), `pages.py` (réglages), `widgets.py` et `theme.py`.
