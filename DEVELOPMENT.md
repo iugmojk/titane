@@ -8,7 +8,8 @@ See [AGENTS.md](AGENTS.md) for the repository instructions.
 - Hors Windows / sans `.venv` (session cloud) : `python3 -m unittest tests.test_core` passe sans
   dépendance. `tests.test_settings` aussi, sauf `TestSettingsWindow` qui exige PySide6 (le test force
   `QT_QPA_PLATFORM=offscreen`).
-- Pas de linter ni de formateur configurés : suivre le style existant (lignes ≤ 120 colonnes, commentaires,
+- Contrôle : `.venv\Scripts\ruff check` (`ruff.toml` : erreurs probables et lignes ≤ 120 colonnes ; installer
+  avec `pip install -r requirements-dev.txt`). Pas de formateur : suivre le style existant (commentaires,
   docstrings, textes d'interface et messages de commit en français).
 - `RLOVERLAY_HOME=<dossier>` remplace `%APPDATA%\RLOverlay` (copie isolée pour tester sans toucher aux
   vraies données).

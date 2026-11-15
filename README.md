@@ -320,7 +320,9 @@ fois. Clic droit sur l'icône → **Ouvrir le journal**.
 ## Développement
 
 ```
-.venv\Scripts\python -m unittest tests.test_core tests.test_settings
+.venv\Scripts\python -m unittest discover -s tests -t .   # toute la suite, une vingtaine de secondes
+.venv\Scripts\python -m pip install -r requirements-dev.txt   # une fois : ruff
+.venv\Scripts\ruff check
 .venv\Scripts\python -m http.server 8790 --bind 127.0.0.1   # puis http://localhost:8790/web/overlay.html?demo&icons
 ```
 
