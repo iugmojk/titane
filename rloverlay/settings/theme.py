@@ -62,7 +62,8 @@ QListWidget#nav::item { color: #A0A0AE; padding: 9px 10px; border-radius: 8px; m
 QListWidget#nav::item:hover { background: rgba(255,255,255,0.05); color: #F4F4F6; }
 QListWidget#nav::item:selected { background: rgba(139,124,255,0.14); color: #F4F4F6; border-left-color: #8B7CFF; }
 QFrame#sidebar QPushButton#sideAction { background: rgba(139,124,255,0.12); color: #E4DEFF; text-align: left;
-                                        border: 1px solid rgba(139,124,255,0.30); border-radius: 8px; padding: 8px 10px; }
+                                        border: 1px solid rgba(139,124,255,0.30); border-radius: 8px;
+                                        padding: 8px 10px; }
 QFrame#sidebar QPushButton#sideAction:hover { background: rgba(139,124,255,0.22); border-color: #8B7CFF; }
 QPushButton { background: rgba(255,255,255,0.07); color: #F4F4F6; border: 1px solid rgba(255,255,255,0.12);
               border-radius: 8px; padding: 7px 14px; }
@@ -73,11 +74,13 @@ QPushButton#primary { background: #8B7CFF; color: #0B0B12; border: none; font-we
 QPushButton#primary:hover { background: #A194FF; }
 QPushButton#primary:disabled { background: #1C1C24; color: #55555F; }
 QPushButton[capturing="true"] { background: rgba(139,124,255,0.25); border-color: #8B7CFF; }
-QPushButton#styleTile { background: #15151D; border: 2px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 0; }
+QPushButton#styleTile { background: #15151D; border: 2px solid rgba(255,255,255,0.06); border-radius: 12px;
+                        padding: 0; }
 QPushButton#styleTile:hover { border-color: rgba(255,255,255,0.18); }
 QPushButton#styleTile:checked { background: rgba(139,124,255,0.10); border-color: #8B7CFF; }
 QPushButton#styleTile QWidget { background: transparent; }
-QPushButton#styleTile QFrame#stage { border-radius: 8px; background: qradialgradient(cx:0.5, cy:0.6, radius:0.9, fx:0.5, fy:0.6,
+QPushButton#styleTile QFrame#stage { border-radius: 8px;
+               background: qradialgradient(cx:0.5, cy:0.6, radius:0.9, fx:0.5, fy:0.6,
                stop:0 #2A5A3A, stop:0.55 #15331F, stop:1 #0B1410); }
 QLabel#tileName { color: #F4F4F6; font-weight: 600; }
 QPushButton#styleTile:checked QLabel#tileName { color: #E4DEFF; }
@@ -153,24 +156,30 @@ STYLE_SWATCH = {
     "stream": ("background: transparent; border: none; color: #FFFFFF;", "#FFFFFF", False),
     "ticker": ("background: #000000; border: none; border-top: 2px solid #B06BFF; border-radius: 2px; color: #FFFFFF;",
                "#A8A8A8", False),
-    "contrast": ("background: #000000; border: 2px solid #FFFFFF; border-radius: 6px; color: #FFFFFF;", "#FFE14D", False),
+    "contrast": ("background: #000000; border: 2px solid #FFFFFF; border-radius: 6px; color: #FFFFFF;",
+                 "#FFE14D", False),
     "pills": ("background: rgba(10,13,24,0.92); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; "
               "color: #EEF2FF;", "#94A0BF", False),
-    "esport-team": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #163B7A, stop:0.7 #080C1E); " + _SW_ESPORT
+    "esport-team": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #163B7A, stop:0.7 #080C1E); "
+                    + _SW_ESPORT
                     + "border-left: 4px solid #3B8BFF; color: #EEF2FF;", "#9DB6E0", False),
     "esport-rank": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #6A3AB8, stop:1 #2C1856); " + _SW_ESPORT
                     + "border-left: 4px solid #FFFFFF; color: #FFFFFF;", "#E2D4FF", False),
-    "esport-light": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FFFFFF, stop:1 #DDE3F0); " + _SW_ESPORT
+    "esport-light": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FFFFFF, stop:1 #DDE3F0); "
+                     + _SW_ESPORT
                      + "border-left: 4px solid #B06BFF; color: #121624;", "#4B5468", False),
     "esport-duo": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #6A3AB8, stop:0.46 #6A3AB8, "
-                   "stop:0.47 #080C1E, stop:1 #182454); " + _SW_ESPORT + "border-left: 4px solid #B06BFF; color: #FFFFFF;",
+                   "stop:0.47 #080C1E, stop:1 #182454); " + _SW_ESPORT
+                   + "border-left: 4px solid #B06BFF; color: #FFFFFF;",
                    "#AEB8D6", False),
     "card-esport": (_SW_ESPORT_BG + _SW_ESPORT + "border-left: 4px solid #B06BFF; color: #EEF2FF;", "#AEB8D6", True),
     "esport-neon": ("background: rgba(4,6,16,0.9); " + _SW_ESPORT + "border-top: 1px solid #B06BFF; "
-                    "border-bottom: 1px solid #B06BFF; border-left: 4px solid #B06BFF; color: #FFFFFF;", "#C9B6FF", False),
+                    "border-bottom: 1px solid #B06BFF; border-left: 4px solid #B06BFF; color: #FFFFFF;",
+                    "#C9B6FF", False),
     "esport-gold": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0B0B0F, stop:1 #1F1C14); " + _SW_ESPORT
                     + "border-left: 4px solid #E8B931; color: #F5C542;", "#CBB67A", False),
-    "esport-carbon": ("background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2A2E38, stop:1 #0C0E13); " + _SW_ESPORT
+    "esport-carbon": ("background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2A2E38, stop:1 #0C0E13); "
+                      + _SW_ESPORT
                       + "border-left: 4px solid #B06BFF; color: #EEF2FF;", "#AEB8D6", False),
     "esport-speed": ("background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #080C1E, stop:0.6 #080C1E, "
                      "stop:1 #3A2466); " + _SW_ESPORT + "border-left: 4px dashed #B06BFF; color: #EEF2FF;",
@@ -179,7 +188,8 @@ STYLE_SWATCH = {
                      "stop:1 #C2410C); " + _SW_ESPORT + "border-left: 4px solid #FFD319; color: #FFFFFF;",
                      "#F5C9FF", False),
     "esport-outline": ("background: rgba(0,0,0,0.16); " + _SW_ESPORT + "border-top: 1px solid rgba(255,255,255,0.7); "
-                       "border-bottom: 1px solid rgba(255,255,255,0.7); border-left: 4px solid #B06BFF; color: #EEF2FF;",
+                       "border-bottom: 1px solid rgba(255,255,255,0.7); border-left: 4px solid #B06BFF; "
+                       "color: #EEF2FF;",
                        "#C9D0E4", False),
 }
 

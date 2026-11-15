@@ -172,7 +172,8 @@ class HomePage:
             mark, color = RESULT_MARKS.get(m.get("result"), ("·", "#8E8E9A"))
             score = f"{m['score_my']} – {m['score_opp']}" if m.get("score_my") is not None else ""
             d = m.get("delta")
-            delta = "" if d is None else (f'<span style="color:{"#4ADE80" if d > 0 else "#F87171" if d < 0 else "#8E8E9A"}">'
+            color = "#4ADE80" if d is not None and d > 0 else "#F87171" if d is not None and d < 0 else "#8E8E9A"
+            delta = "" if d is None else (f'<span style="color:{color}">'
                                           f'{d:+d}{"" if m.get("exact") else " ≈"}</span>')
             at = time.strftime("%H:%M", time.localtime(m["at"])) if m.get("at") else ""
             row = QLabel(f'<table width="100%"><tr><td width="28"><b style="color:{color}">{mark}</b></td>'
@@ -193,7 +194,8 @@ class HomePage:
             value = state.get(key)
             self.session_metrics[key].setText("—" if value is None else str(value))
         d = state.get("mmr_delta")
-        self._metric("mmr_delta", "—" if d is None else f"{d:+d}", "up" if d and d > 0 else "down" if d and d < 0 else "")
+        self._metric("mmr_delta", "—" if d is None else f"{d:+d}",
+                     "up" if d and d > 0 else "down" if d and d < 0 else "")
         st = state.get("streak") or {}
         if st.get("count"):
             win = st.get("type") == "W"

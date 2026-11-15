@@ -207,11 +207,14 @@ class StyleTile(QPushButton):
         gem = '<span style="color:#B06BFF">◆</span>'
         rank = f'<span style="color:{sub}; font-size:10px; font-weight:600">Champ I · II</span>'
         if st == "studio-banner":
-            text = f'<span style="color:#33EF9B">5V</span>&nbsp; <span style="color:#FF575F">3D</span>&nbsp; {gem} 1 197'
+            text = (f'<span style="color:#33EF9B">5V</span>&nbsp; <span style="color:#FF575F">3D</span>&nbsp; '
+                    f'{gem} 1 197')
         elif st == "studio-horizontal":
-            text = '<span style="color:#33EF9B">5V</span>&nbsp;&nbsp; <span style="color:#FF575F">3D</span><br>◆ 1 197&nbsp;&nbsp; 3V'
+            text = ('<span style="color:#33EF9B">5V</span>&nbsp;&nbsp; <span style="color:#FF575F">3D</span><br>'
+                    '◆ 1 197&nbsp;&nbsp; 3V')
         elif st == "studio-vertical":
-            text = '<span style="color:#33EF9B">Victoires 5</span><br><span style="color:#FF575F">Défaites 3</span><br>◆ 1 197 · 3V'
+            text = ('<span style="color:#33EF9B">Victoires 5</span><br>'
+                    '<span style="color:#FF575F">Défaites 3</span><br>◆ 1 197 · 3V')
         elif st == "studio-tower":
             text = f"{gem}<br>1 197<br>{rank}"
         elif st == "icon":

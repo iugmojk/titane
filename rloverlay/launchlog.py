@@ -27,7 +27,8 @@ RE_LOGIN = re.compile(
 )
 RE_MU = re.compile(r"Matchmaking: Post-divide PartyLeaderMMR: (-?\d+(?:\.\d+)?)")
 RE_TIER = re.compile(r"Matchmaking: PartyLeaderTier=\((\d+)\)")
-RE_START_MM = re.compile(r"Matchmaking: StartMatchmaking at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) .*? for playlists ([\d,]+)")
+RE_START_MM = re.compile(r"Matchmaking: StartMatchmaking at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) "
+                         r".*? for playlists ([\d,]+)")
 RE_PARTY = re.compile(r"Party\.GetOrderedPartyMemberIDs\(\)\.Length=\((\d+)\)")
 RE_RANKED_DONE = re.compile(r"Party: Ranked Game Finished")
 # Écrite seulement quand un autre membre du groupe lance la recherche (rien chez soi en solo)

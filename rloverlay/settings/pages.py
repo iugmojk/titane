@@ -113,7 +113,8 @@ class SettingsPages:
             prev.setToolTip("Affiche l'overlay quelques secondes avec de fausses données ; il suit tes réglages")
             prev.clicked.connect(lambda _=False, k=key: self._preview(k))
             defaults = QPushButton("Valeurs par défaut")
-            defaults.clicked.connect(lambda _=False, k=key: self._set_overlay_form(k, config_mod.DEFAULTS["overlays"][k]))
+            defaults.clicked.connect(
+                lambda _=False, k=key: self._set_overlay_form(k, config_mod.DEFAULTS["overlays"][k]))
             buttons = QWidget()
             buttons.setObjectName("plain")
             buttons_row = QHBoxLayout(buttons)
@@ -311,7 +312,8 @@ class SettingsPages:
         self.g_screen = QComboBox()
         for i, s in enumerate(QApplication.screens()):
             g = s.geometry()
-            self.g_screen.addItem(f"Écran {i + 1} · {g.width()}×{g.height()}{' (principal)' if s == QApplication.primaryScreen() else ''}", i)
+            main = " (principal)" if s == QApplication.primaryScreen() else ""
+            self.g_screen.addItem(f"Écran {i + 1} · {g.width()}×{g.height()}{main}", i)
         self.g_screen.setCurrentIndex(min(int(self.cfg.get("screen_index", 0)), self.g_screen.count() - 1))
         self.g_scale = QSlider(Qt.Horizontal)
         self.g_scale.setRange(50, 250)
@@ -407,7 +409,8 @@ class SettingsPages:
             box.setEnabled(self.g_autostart.isChecked())
         with_game_note = label("À chaque lancement du jeu, même si RLOverlay est déjà ouvert. Avec un seul écran, "
                                "Spotify s'ouvre sans être déplacé. Luma s'ouvre là où tu l'as laissé. LM Studio reste "
-                               "ouvert : ses modèles libèrent la mémoire vidéo et se rechargent quand tu t'en sers. À la fin de la "
+                               "ouvert : ses modèles libèrent la mémoire vidéo et se rechargent quand tu "
+                               "t'en sers. À la fin de la "
                                "partie, Yoru reprend l'upscale et Luma revient au profil d'avant, sauf si tu en as "
                                "changé entre-temps.",
                                "hint")

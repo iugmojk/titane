@@ -146,10 +146,12 @@ class EngineView:
                 after = lf["mmr_after"]
                 postgame = {
                     "result": lf["result"], "score_my": lf["score_my"], "score_opp": lf["score_opp"],
-                    "overtime": lf["overtime"], "playlist": {"id": lf["playlist"], "name": playlist_name(lf["playlist"]),
-                                                             "ranked": lf["ranked"]},
+                    "overtime": lf["overtime"],
+                    "playlist": {"id": lf["playlist"], "name": playlist_name(lf["playlist"]),
+                                 "ranked": lf["ranked"]},
                     "mmr_before": lf["mmr_before"], "mmr_after": after, "exact": lf["exact"],
-                    "delta": round(after - lf["mmr_before"]) if after is not None and lf["mmr_before"] is not None else None,
+                    "delta": (round(after - lf["mmr_before"])
+                              if after is not None and lf["mmr_before"] is not None else None),
                     "rank_before": self._rank(lf["playlist"], lf["mmr_before"]),
                     "rank_after": self._rank(lf["playlist"], after),
                     "me": lf.get("me"), "fastest_goal": lf.get("fastest_goal"),

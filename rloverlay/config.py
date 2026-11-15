@@ -202,7 +202,8 @@ def migrate(user: dict) -> dict:
         # v5 : un style commun remplace le style de chaque overlay. On garde le plus utilisé
         # (à égalité, celui du premier overlay, « En partie »).
         ov = user.get("overlays")
-        styles = [v.pop("style") for v in ov.values() if isinstance(v, dict) and "style" in v]             if isinstance(ov, dict) else []
+        styles = ([v.pop("style") for v in ov.values() if isinstance(v, dict) and "style" in v]
+                  if isinstance(ov, dict) else [])
         styles = [st for st in styles if st in STYLES]
         if styles and "overlay_style" not in user:
             user["overlay_style"] = max(styles, key=styles.count)

@@ -1,0 +1,18 @@
+# Contrôle minimal : erreurs probables seulement, pas de formatage imposé.
+# Lancer : .venv\Scripts\ruff check
+line-length = 120
+target-version = "py313"
+extend-exclude = ["output", "ranks"]
+
+[lint]
+# E9/F : erreurs de syntaxe, noms inconnus, imports inutilisés… ; E501 : lignes > 120 colonnes ;
+# B : pièges courants (argument par défaut mutable, except trop large sans raison…).
+select = ["E9", "E501", "F", "B"]
+ignore = [
+    "B008",  # appel en valeur par défaut : utilisé volontairement pour injecter des faux dans les tests
+    "B905",  # zip() sans strict= : les longueurs sont égales par construction, ou la troncature est voulue
+]
+
+[lint.per-file-ignores]
+"scripts/*" = ["E402"]
+"tests/*" = ["E501"]  # lignes de Launch.log et réponses réelles recopiées telles quelles

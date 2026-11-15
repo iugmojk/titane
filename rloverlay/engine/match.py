@@ -145,7 +145,8 @@ class MatchEvents:
         if not guid and len(players) <= 1:
             # Un état vide vient du menu ; seul un joueur local sans playlist de match est du freeplay.
             freeplay = (len(players) == 1 and bool(humans) and game.get("PlaylistId") in (None, 0)
-                        and (not self.account or normalize_primary_id(players[0].get("PrimaryId")) == self.account["id"]))
+                        and (not self.account
+                             or normalize_primary_id(players[0].get("PrimaryId")) == self.account["id"]))
             next_phase = "freeplay" if freeplay else "idle"
             if self.match is not None and not self.match.get("ended"):
                 self._on_destroyed()  # on a quitté la partie sans recevoir MatchDestroyed

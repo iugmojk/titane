@@ -192,7 +192,8 @@ def matches_section(rows: list[dict]) -> str:
         mm_txt = (f"{mm['region']} {_num(mm['ms'])} ms" + (f" (habituel {_num(mm['usual'])})" if mm.get("usual")
                                                          else "")) if mm else "–"
         lines.append(" | ".join([
-            f"| {_date(r['started_at'])}", playlist_name(r["playlist"]), result, f"{int(dur // 60)}:{int(dur % 60):02d}",
+            f"| {_date(r['started_at'])}", playlist_name(r["playlist"]), result,
+            f"{int(dur // 60)}:{int(dur % 60):02d}",
             f"{len(hs)} ({_num(max(h['ms'] for h in hs), ' ms')})" if hs else "0",
             _avgmax(s.get("cpu")), _avgmax(s.get("rl_cpu")), _avgmax(s.get("gpu")),
             _num((s.get("ram") or {}).get("max"), " %"), _ping(s.get("ping_lan")), _ping(s.get("ping_wan")),
@@ -226,13 +227,13 @@ def weekly_section(rows: list[dict]) -> str:
         monday = datetime.fromordinal(d.toordinal() - d.weekday())
         weeks.setdefault(monday.strftime("%d/%m/%Y"), []).append(r)
     lines = ["## Évolution par semaine", "",
-             "| Semaine du | Parties | Avec figeage | Figeages (plus long) | CPU moy | Ping internet moy | Pertes internet "
-             "| Pertes box | Coupures | Défaites |", "|---|---|---|---|---|---|---|---|---|---|"]
+             "| Semaine du | Parties | Avec figeage | Figeages (plus long) | CPU moy | Ping internet moy "
+             "| Pertes internet | Pertes box | Coupures | Défaites |", "|---|---|---|---|---|---|---|---|---|---|"]
     for week, rs in weeks.items():
         hs = [h for r in rs for h in r["data"]["hitches"]]
         sysv = [r["data"]["system"] for r in rs if r["data"].get("system")]
 
-        def loss(key):
+        def loss(key, sysv=sysv):
             ps = [s[key] for s in sysv if s.get(key)]
             sent = sum(p["sent"] for p in ps)
             return _num(100 * sum(p["lost"] for p in ps) / sent, " %", 1) if sent else "–"

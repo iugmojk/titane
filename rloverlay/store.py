@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS match_health (
 CREATE INDEX IF NOT EXISTS idx_health_started ON match_health(started_at);
 CREATE TABLE IF NOT EXISTS match_samples (
     health_id   INTEGER PRIMARY KEY REFERENCES match_health(id) ON DELETE CASCADE,
-    data        BLOB NOT NULL           -- JSON compressé (zlib) : mesures de chaque seconde, figeages bruts, carte réseau
+    -- JSON compressé (zlib) : mesures de chaque seconde, figeages bruts, carte réseau
+    data        BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS match_music (
     match_id    INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
@@ -121,7 +122,8 @@ CREATE INDEX IF NOT EXISTS idx_replays_match ON replays(match_id);
 CREATE TABLE IF NOT EXISTS machine_snapshots (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     at          REAL NOT NULL,
-    data        TEXT NOT NULL           -- JSON : config du PC et du jeu (sysprobe.machine_info), une ligne par changement
+    -- JSON : config du PC et du jeu (sysprobe.machine_info), une ligne par changement
+    data        TEXT NOT NULL
 );
 """
 # Valeurs de machine_info qui bougent d'une mesure à l'autre sans que la config change
