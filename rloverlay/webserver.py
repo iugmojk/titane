@@ -1,7 +1,7 @@
 """Serveur local du panneau de statistiques, pour l'ouvrir dans un navigateur.
 
-N'écoute que 127.0.0.1 : aucun autre appareil n'y accède. On ne sert que la page, ses deux fichiers
-communs, les logos de rang et les données (/api/stats) ; tout autre chemin répond 404. L'en-tête Host
+N'écoute que 127.0.0.1 : aucun autre appareil n'y accède. On ne sert que la page et ses fichiers
+(CSS, scripts), les logos de rang et les données (/api/stats) ; tout autre chemin répond 404. L'en-tête Host
 est vérifié pour qu'un site ouvert dans le navigateur ne puisse pas lire les stats par un autre nom
 de domaine pointé vers 127.0.0.1.
 """
@@ -19,7 +19,9 @@ from urllib.parse import urlsplit
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PAGES = {"/": "stats.html", "/stats": "stats.html", "/stats.html": "stats.html",
-         "/common.js": "common.js", "/common.css": "common.css", "/statscore.js": "statscore.js"}
+         "/common.js": "common.js", "/common.css": "common.css", "/statscore.js": "statscore.js",
+         "/stats.css": "stats.css", "/stats.js": "stats.js", "/stats-sheets.js": "stats-sheets.js",
+         "/stats-demo.js": "stats-demo.js"}
 EXTRA_NAME = re.compile(r"^[a-z0-9-]+\.js$")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",

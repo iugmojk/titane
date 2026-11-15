@@ -1,0 +1,520 @@
+/* Overlays (web/overlay.html). */
+  :root {
+    --glass: rgba(12, 16, 28, 0.78);
+    --glass-strong: rgba(10, 13, 24, 0.9);
+    --glass-bg: linear-gradient(180deg, rgba(22, 27, 44, 0.84), var(--glass) 60%);
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #eef2ff;
+    --muted: #94a0bf;
+    --faint: #5d6886;
+    --win: #34d399;
+    --loss: #f87171;
+    --abandon: #fb923c;
+    --blue: #3b8bff;
+    --orange: #ff8a2b;
+    --accent: #7c9cff;
+    --radius: 14px;
+    --scale: 1;
+    --num: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+    --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; color: var(--text); font-family: var(--ui); overflow: hidden;
+               width: 100%; height: 100%; -webkit-font-smoothing: antialiased; user-select: none; }
+  body.demo { background: radial-gradient(1200px 700px at 50% 60%, #2a5a3a 0%, #13301f 45%, #0b1410 100%); }
+  body.demo::before { content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, transparent 0 119px, rgba(255,255,255,.04) 119px 120px); }
+
+  .panel { position: fixed; border: 1px solid var(--line); border-radius: var(--radius);
+           background: var(--glass-bg);
+           backdrop-filter: blur(12px) saturate(1.2);
+           box-shadow: 0 12px 36px rgba(0,0,0,.42), 0 2px 6px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.07);
+           opacity: 0; transform: translate(var(--tx, 0), var(--ty, 0)) translateY(-8px) scale(.98);
+           transition: opacity .28s ease, transform .28s ease; pointer-events: none; transform-origin: top center; }
+  .panel.show { opacity: 1; transform: translate(var(--tx, 0), var(--ty, 0)); }
+  .label { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 8px; border-radius: 999px;
+          background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .chip b { color: var(--text); font-weight: 600; }
+  .w { color: var(--win); } .l { color: var(--loss); } .a { color: var(--abandon); }
+  .up { color: var(--win); } .down { color: var(--loss); }
+
+  /* --- badge de rang ------------------------------------------------------------------------- */
+
+  /* --- barre de progression ------------------------------------------------------------------ */
+  .bar { position: relative; height: 6px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .bar > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; width: 0;
+             background: linear-gradient(90deg, var(--rc, var(--accent)), color-mix(in srgb, var(--rc, var(--accent)) 60%, #fff));
+             transition: width .8s cubic-bezier(.2,.8,.2,1); }
+  .bar .ticks { position: absolute; inset: 0; }
+  .bar .ticks span { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(10,13,24,.9); }
+
+  /* --- en jeu (haut droite) ------------------------------------------------------------------ */
+  #ingame { width: 318px; padding: 14px 16px 13px; }
+  #ingame .head { display: flex; gap: 12px; align-items: center; }
+  #ingame .who { flex: 1; min-width: 0; }
+  #ingame .rankname { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #ingame .rankname small { color: var(--muted); font-weight: 600; font-size: 12px; margin-left: 4px; }
+  #ingame .mmr { font-size: 30px; line-height: 1; font-weight: 700; letter-spacing: -.01em; margin-top: 3px; }
+  #ingame .mmr small { font-size: 12px; color: var(--muted); font-weight: 600; margin-left: 4px; letter-spacing: .08em; }
+  #ingame .pl { position: absolute; top: 12px; right: 14px; }
+  #ingame .prog { margin-top: 12px; }
+  #ingame .proglbl { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  #ingame .proglbl b { color: var(--text); font-weight: 600; }
+  #ingame .stats { display: flex; gap: 6px; margin-top: 11px; flex-wrap: wrap; }
+
+  /* --- fin de partie (centre) ---------------------------------------------------------------- */
+  #postgame { width: 480px; padding: 22px 26px 18px; text-align: center;
+              background: linear-gradient(180deg, color-mix(in srgb, var(--rc, var(--accent)) 14%, var(--glass-strong)), var(--glass-strong) 45%);
+              overflow: hidden; }
+  #postgame::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--rc, var(--accent)); }
+  #postgame .verdict { font-family: var(--num); font-size: 44px; font-weight: 700; letter-spacing: .06em; line-height: 1; }
+  #postgame .score { font-family: var(--num); font-size: 22px; color: var(--muted); margin-top: 6px; }
+  #postgame .score b { color: var(--text); }
+  #postgame .mmrline { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 18px; }
+  #postgame .mmrline .from, #postgame .mmrline .to { font-family: var(--num); font-size: 30px; font-weight: 700; }
+  #postgame .mmrline .from { color: var(--muted); }
+  #postgame .arrow { color: var(--faint); font-size: 22px; }
+  #postgame .delta { font-family: var(--num); font-size: 18px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+                     background: rgba(255,255,255,.06); }
+  #postgame .note { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 16px; }
+  #postgame .ranks { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
+  #postgame .ranks .rn { font-weight: 700; font-size: 15px; }
+  #postgame .promo { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; margin-top: 6px; }
+  #postgame .prog { margin: 16px 10px 0; }
+  #postgame .proglbl { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  #postgame .stats { display: flex; justify-content: center; gap: 6px; margin-top: 14px; flex-wrap: wrap; }
+  #postgame .timer { position: absolute; left: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.25); width: 100%;
+                     transform-origin: left; }
+
+  /* --- joueurs (droite, sur touche) ---------------------------------------------------------- */
+  #players { width: 392px; padding: 14px 14px 10px; }
+  #players .title { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 10px; }
+  #players .team { border-radius: 10px; padding: 6px 4px 4px; margin-bottom: 8px;
+                   background: linear-gradient(90deg, color-mix(in srgb, var(--tc) 16%, transparent), transparent 70%);
+                   border-left: 3px solid var(--tc); }
+  #players .team .label { padding: 0 8px 4px; color: color-mix(in srgb, var(--tc) 70%, #fff); }
+  #players .row { display: grid; grid-template-columns: 30px 1fr auto; gap: 9px; align-items: center; padding: 6px 8px;
+                  border-radius: 8px; }
+  #players .row.me { background: rgba(255,255,255,.06); }
+  #players .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #players .name .plat { font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+                         color: var(--faint); margin-right: 6px;
+                         padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; vertical-align: 1px; }
+  #players .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #players .val { text-align: right; }
+  #players .val .num { font-size: 18px; font-weight: 700; }
+  #players .val .rk { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  #players .foot { font-size: 11px; color: var(--faint); padding: 2px 4px 2px; text-align: center; }
+
+  /* --- session (gauche, freeplay) ------------------------------------------------------------ */
+  #session { width: 340px; padding: 16px; }
+  #session .top { display: flex; gap: 12px; align-items: center; }
+  #session .mmr { font-family: var(--num); font-size: 34px; font-weight: 700; line-height: 1; }
+  #session .rankname { font-weight: 700; font-size: 14px; margin-top: 3px; }
+  #session .rankname small { color: var(--muted); font-weight: 600; }
+  #session .spark { margin-top: 14px; height: 70px; position: relative; }
+  #session .spark svg { width: 100%; height: 100%; overflow: visible; }
+  #session .spark .empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--faint);
+                           border: 1px dashed var(--line); border-radius: 8px; }
+  #session .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
+  #session .cell { background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  #session .cell .num { font-size: 20px; font-weight: 700; margin-top: 2px; display: block; }
+  #session .list { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+  #session .m { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 8px; align-items: center; font-size: 12.5px;
+                padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,.03); }
+  #session .m .res { font-family: var(--num); font-weight: 700; text-align: center; border-radius: 5px; font-size: 11px; padding: 2px 0; }
+  #session .m .res.w { background: rgba(52,211,153,.15); } #session .m .res.l { background: rgba(248,113,113,.15); }
+  #session .m .res.a { background: rgba(251,146,60,.15); }
+  #session .m .when { color: var(--faint); font-size: 11px; }
+  #session .hint { font-size: 11px; color: var(--faint); margin-top: 12px; text-align: center; }
+  kbd { font-family: var(--num); font-size: 10.5px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; color: var(--muted); }
+
+
+  /* --- styles « compact » et « minimal » (une ligne, discrets en jeu) ------------------------- */
+  .panel.show { opacity: var(--op, 1); }
+  :is(#ingame, #postgame, #players, #session).base-compact {
+    width: auto; padding: 7px 12px 7px; border-radius: 10px; text-align: left; overflow: hidden; }
+  .st-minimal { background: transparent !important; border-color: transparent !important; box-shadow: none !important;
+                backdrop-filter: none !important; }
+  .st-minimal, .st-minimal * { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.75); }
+  .st-minimal .badge { filter: drop-shadow(0 1px 3px rgba(0,0,0,.9)); }
+  #postgame.base-compact::before { display: none; }
+  #postgame.base-compact { background: var(--glass-bg); }
+  /* Liseré à la couleur du rang (du verdict en fin de partie) : même repère sur toutes les barres */
+  :is(#ingame, #postgame, #session).st-compact { padding-left: 15px; }
+  :is(#ingame, #postgame, #session).st-compact::before { content: ""; display: block; position: absolute; left: 0; top: 7px;
+    bottom: 7px; width: 3px; height: auto; border-radius: 0 3px 3px 0; background: var(--rc, var(--accent));
+    box-shadow: 0 0 10px color-mix(in srgb, var(--rc, var(--accent)) 60%, transparent); }
+  .cx { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .cx .sep { width: 1px; align-self: stretch; margin: 3px 0; background: rgba(255,255,255,.16); }
+  .st-minimal .cx .sep { background: rgba(255,255,255,.4); }
+  .cx-mmr { font-family: var(--num); font-size: 21px; font-weight: 700; line-height: 1.05; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  .cx-sub { font-size: 12.5px; color: var(--muted); }
+  .cx-sub b { color: var(--text); font-weight: 650; }
+  .st-minimal .cx-sub { color: #dfe5f5; }
+  .cx-sub b.w, .cx b.w { color: var(--win); } .cx-sub b.l, .cx b.l { color: var(--loss); }
+  .cx-thin { height: 3px; margin-top: 6px; }
+  .cx-verdict { font-family: var(--num); font-weight: 700; font-size: 17px; letter-spacing: .07em; }
+  .cx-pill { font-family: var(--num); font-weight: 700; font-size: 13px; padding: 1px 8px; border-radius: 999px;
+             background: rgba(255,255,255,.08); }
+  .st-minimal .cx-pill { background: rgba(0,0,0,.35); }
+  #postgame.base-compact .timer { height: 2px; }
+  .cx-team { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; border-left: 3px solid var(--tc); }
+  .cx-team + .cx-team { margin-top: 7px; }
+  .cx-prow { display: grid; grid-template-columns: 22px 138px 46px auto; gap: 8px; align-items: center; font-size: 13px;
+             min-height: 25px; }
+  .cx-prow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #cfd6ea; }
+  .cx-prow .pf { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint);
+                 margin-right: 5px; padding: 0 3px; border: 1px solid var(--line); border-radius: 3px; vertical-align: 1px; }
+  .cx-prow.me .nm { color: #fff; }
+  .cx-prow .mm { font-family: var(--num); font-weight: 700; text-align: right; color: var(--text); }
+  .cx-prow .en { font-size: 11px; color: var(--muted); }
+  .st-minimal .cx-prow .en { color: #cfd6ea; }
+  .cx-spark { width: 230px; height: 30px; margin: 7px 0 5px; position: relative; }
+  .cx-spark svg { width: 100%; height: 100%; overflow: visible; }
+  .cx-spark .empty { font-size: 11px; color: var(--faint); }
+
+
+  /* --- styles supplémentaires (habillages des bases « compact » et « carte ») ----------------- */
+  /* Esport : bandeau incliné façon broadcast */
+  .st-esport { background: linear-gradient(100deg, rgba(8,12,30,.94), rgba(20,30,66,.94)) !important; border: none !important;
+               border-radius: 0 !important; box-shadow: none !important; padding-left: 26px !important; padding-right: 24px !important;
+               clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+  .st-esport::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 20px; background: var(--rc, var(--accent));
+                      clip-path: polygon(14px 0, 20px 0, 6px 100%, 0 100%); }
+  .st-esport .cx-mmr, .st-esport .cx-verdict { font-style: italic; text-transform: uppercase; }
+  .st-esport .cx-sub, .st-esport .cx-prow .en { text-transform: uppercase; font-size: 11px; letter-spacing: .07em; font-weight: 600; }
+  .st-esport .cx .sep { width: 2px; transform: skewX(-16deg); background: rgba(255,255,255,.22); }
+  .st-esport .cx-team { border-left-width: 4px; }
+  /* Variantes d'Esport : elles portent aussi la classe st-esport et n'en changent que les couleurs */
+  /* Esport équipe : bandeau teinté de la couleur de ton camp (du rang hors match) */
+  .st-esport-team { --tmc: var(--tm, var(--rc, var(--accent)));
+    background: linear-gradient(100deg, color-mix(in srgb, var(--tmc) 55%, #070a18), rgba(8,12,30,.94) 72%) !important; }
+  .st-esport-team::after { background: var(--tmc); }
+  .st-esport-team .cx .sep { background: color-mix(in srgb, var(--tmc) 50%, rgba(255,255,255,.2)); }
+  /* Esport rang : bandeau plein à la couleur de ton rang, liseré blanc */
+  .st-esport-rank { --rk: var(--myrc, var(--rc, var(--accent))); --muted: color-mix(in srgb, var(--rk) 25%, #fff);
+    background: linear-gradient(100deg, color-mix(in srgb, var(--rk) 70%, #0a0c16), color-mix(in srgb, var(--rk) 30%, #0a0c16)) !important; }
+  .st-esport-rank::after { background: #fff; }
+  .st-esport-rank .cx .sep { background: rgba(255,255,255,.35); }
+  .st-esport-rank .cx-pill { background: rgba(0,0,0,.28); }
+  .st-esport-rank .cx-prow .nm { color: #fff; }
+  /* Esport clair : bandeau blanc, texte sombre, liseré à la couleur du rang */
+  .st-esport-light { --text: #121624; --muted: #4b5468; --faint: #7a8296; --line: rgba(10,20,40,.12);
+    --win: #0d9467; --loss: #d23a3a; --abandon: #d96a12; color: var(--text);
+    background: linear-gradient(100deg, #ffffff, #dde3f0) !important; }
+  .st-esport-light .cx-mmr { text-shadow: none; }
+  .st-esport-light .cx .sep { background: rgba(10,20,40,.2); }
+  .st-esport-light .cx-pill { background: rgba(10,20,40,.08); }
+  .st-esport-light :is(.cx-prow .nm, .cx-prow.me .nm, .cx-prow .mm) { color: var(--text); }
+  .st-esport-light .bar { background: rgba(10,20,40,.12); }
+  /* Esport duo : le chiffre clé dans un bloc incliné coloré (rang, verdict, ou équipe pour les joueurs) */
+  .st-esport-duo :is(.cx-main, .cx-verdict, .cx-prow .mm) { color: #fff; padding: 3px 16px 3px 12px;
+    background: color-mix(in srgb, var(--tc, var(--rc, var(--accent))) 78%, #000);
+    clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+  .st-esport-duo .cx-main .cx-sub { color: rgba(255,255,255,.85); }
+  .st-esport-duo .cx-verdict { padding: 4px 16px 4px 12px; }
+  .st-esport-duo .cx-prow { grid-template-columns: 22px 138px 64px auto; }
+  .st-esport-duo .cx-prow .mm { padding: 1px 12px 1px 8px; text-align: center; }
+  .st-esport-duo .cx-team { border-left: none; padding-left: 0; }
+  /* Couleur du rang, aussi sur la liste des joueurs, pour les variantes qui en dépendent */
+  :is(.st-esport-neon, .st-esport-carbon, .st-esport-speed) { --rk: var(--myrc, var(--rc, var(--accent))); }
+  :is(.st-esport-neon, .st-esport-carbon)::after { background: var(--rk); }
+  /* Esport néon : bandeau sombre, lignes haute et basse et chiffres lumineux */
+  .st-esport-neon { background: rgba(4,6,16,.9) !important;
+    box-shadow: inset 0 1px 0 var(--rk), inset 0 -1px 0 var(--rk),
+                inset 0 0 20px color-mix(in srgb, var(--rk) 35%, transparent) !important; }
+  .st-esport-neon :is(.cx-mmr, .cx-verdict, .cx-prow .mm) { color: #fff;
+    text-shadow: 0 0 6px var(--rk), 0 0 16px color-mix(in srgb, var(--rk) 55%, transparent); }
+  .st-esport-neon .cx .sep { background: var(--rk); box-shadow: 0 0 6px var(--rk); }
+  /* Esport or : noir et or, façon finale (le verdict reste vert ou rouge sauf en victoire) */
+  .st-esport-gold { --muted: #cbb67a; background: linear-gradient(100deg, #0b0b0f, #1f1c14) !important;
+    box-shadow: inset 0 1px 0 rgba(245,197,66,.35) !important; }
+  .st-esport-gold::after { background: linear-gradient(180deg, #ffe58a, #c9971c); }
+  .st-esport-gold :is(.cx-mmr, .cx-verdict.w, .cx-prow .mm) { color: transparent; text-shadow: none;
+    background: linear-gradient(180deg, #fff3c4, #f5c542 50%, #b8860b); -webkit-background-clip: text; background-clip: text; }
+  .st-esport-gold .cx .sep { background: rgba(245,197,66,.45); }
+  .st-esport-gold .cx-pill { background: rgba(245,197,66,.14); }
+  .st-esport-gold .cx-prow .nm { color: #f3e6c0; }
+  /* Esport carbone : fibre de carbone tissée, liseré du rang */
+  .st-esport-carbon { background: repeating-linear-gradient(45deg, rgba(255,255,255,.04) 0 2px, transparent 2px 4px),
+                                  repeating-linear-gradient(-45deg, rgba(0,0,0,.4) 0 2px, transparent 2px 4px),
+                                  linear-gradient(180deg, #262a33, #0c0e13) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14) !important; }
+  .st-esport-carbon .cx .sep { background: rgba(255,255,255,.2); }
+  /* Esport vitesse : traits de vitesse à la couleur du rang, lueur en bout de bandeau */
+  .st-esport-speed { padding-left: 44px !important;
+    background: linear-gradient(100deg, rgba(8,12,30,.95) 62%, color-mix(in srgb, var(--rk) 38%, rgba(8,12,30,.95))) !important; }
+  .st-esport-speed::after { width: 38px; clip-path: none;
+    background: repeating-linear-gradient(104deg, transparent 0 5px, var(--rk) 5px 9px);
+    -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent); mask-image: linear-gradient(90deg, #000 30%, transparent); }
+  .st-esport-speed .cx .sep { background: color-mix(in srgb, var(--rk) 60%, rgba(255,255,255,.2)); }
+  /* Esport rétro : coucher de soleil synthwave, liseré jaune, chiffres roses */
+  .st-esport-synth { --muted: #f5c9ff; background: linear-gradient(100deg, #2b0b4a, #6a1b6e 55%, #c2410c) !important; }
+  .st-esport-synth::after { background: #ffd319; }
+  .st-esport-synth :is(.cx-mmr, .cx-verdict, .cx-prow .mm) { color: #fff; text-shadow: 0 0 8px #ff2bd6, 2px 2px 0 #2b0b4a; }
+  .st-esport-synth .cx .sep { background: rgba(255,211,25,.6); }
+  .st-esport-synth .cx-pill { background: rgba(0,0,0,.3); }
+  .st-esport-synth .cx-prow .nm { color: #fff; }
+  /* Esport contour : le bandeau incliné presque transparent, cerné d'un liseré blanc (les bords inclinés sont des
+     dégradés, une bordure serait coupée par le clip-path), barre oblique du rang */
+  .st-esport-outline { --rk: var(--myrc, var(--rc, var(--accent))); --ol: rgba(255,255,255,.65);
+    background: linear-gradient(to bottom right, transparent calc(50% - 1.8px), var(--ol) calc(50% - 1.3px),
+                                var(--ol) calc(50% - .3px), transparent 50%) right top / 14px 100% no-repeat,
+                rgba(0,0,0,.16) !important;
+    box-shadow: inset 0 1.5px 0 var(--ol), inset 0 -1.5px 0 var(--ol) !important; backdrop-filter: none !important; }
+  .st-esport-outline, .st-esport-outline * { text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+  .st-esport-outline::after { background: var(--rk); }
+  .st-esport-outline .cx .sep { background: rgba(255,255,255,.45); }
+  .st-esport-outline :is(.cx-mmr, .cx-prow .nm, .cx-prow .mm) { color: #fff; }
+  .st-esport-outline .cx-pill { background: none; border: 1px solid rgba(255,255,255,.45); }
+  /* Carte esport : la carte détaillée en bandeau incliné, angles vifs */
+  .st-card-esport :is(.mmr, .verdict, .rankname, .to, .rn) { font-style: italic; text-transform: uppercase; }
+  .st-card-esport :is(.label, .chip, .promo) { font-style: italic; }
+  .st-card-esport :is(.chip, .cell, .m, .row, .team, .delta, .m .res) { border-radius: 0 !important; }
+  .st-card-esport :is(.bar, .bar > i) { border-radius: 0; }
+  .st-card-esport .bar { transform: skewX(-20deg); }
+  .st-card-esport .team { border-left-width: 4px; }
+  /* Néon : contour et chiffres lumineux à la couleur du rang */
+  :is(.st-neon, .st-card-neon) { background: rgba(4,6,16,.8) !important; border: 1px solid var(--rc, var(--accent)) !important;
+    box-shadow: 0 0 12px color-mix(in srgb, var(--rc, var(--accent)) 65%, transparent),
+                inset 0 0 14px color-mix(in srgb, var(--rc, var(--accent)) 22%, transparent) !important; }
+  :is(.st-neon, .st-card-neon) :is(.cx-mmr, .cx-verdict, .mmr, .verdict, .val .num, .mm) {
+    color: #fff; text-shadow: 0 0 6px var(--rc, var(--accent)), 0 0 16px color-mix(in srgb, var(--rc, var(--accent)) 55%, transparent); }
+  .st-neon .cx .sep { background: color-mix(in srgb, var(--rc, var(--accent)) 60%, transparent); }
+  /* Clair : verre blanc, texte sombre */
+  :is(.st-light, .st-card-light) { --text: #121624; --muted: #4b5468; --faint: #7a8296; --line: rgba(10,20,40,.12);
+    --win: #0d9467; --loss: #d23a3a; --abandon: #d96a12; color: var(--text);
+    background: rgba(247,249,253,.92) !important; border-color: rgba(255,255,255,.8) !important;
+    box-shadow: 0 8px 30px rgba(0,0,0,.35) !important; }
+  :is(.st-light, .st-card-light) :is(.chip, .cx-pill, .cell, .m, .row.me) { background: rgba(10,20,40,.06); }
+  :is(.st-light, .st-card-light) .bar { background: rgba(10,20,40,.1); }
+  :is(.st-light, .st-card-light) :is(.cx-prow .nm, .cx-prow.me .nm, .cx-prow .mm, .name, .rankname) { color: var(--text); }
+  .st-light .cx .sep { background: rgba(10,20,40,.18); }
+  /* Contour : presque transparent, liseré blanc */
+  .st-outline { background: rgba(0,0,0,.16) !important; border: 1.5px solid rgba(255,255,255,.6) !important;
+                box-shadow: none !important; backdrop-filter: none !important; }
+  .st-outline, .st-outline * { text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+  .st-outline .cx .sep { background: rgba(255,255,255,.4); }
+  /* Arcade : rétro, chasse fixe, cadre pixel, lignes de balayage */
+  .st-arcade { --num: "Consolas", "Lucida Console", monospace; --ui: "Consolas", "Lucida Console", monospace;
+               font-family: var(--ui); background: #0b0b1a !important; border: none !important; border-radius: 0 !important;
+               box-shadow: 0 0 0 2px #0b0b1a, 0 0 0 4px var(--rc, var(--accent)), 0 0 0 6px #0b0b1a !important; }
+  .st-arcade::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                      background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px); }
+  .st-arcade :is(.cx-mmr, .cx-verdict) { color: #ffe066; text-transform: uppercase; }
+  .st-arcade :is(.cx-sub, .cx-prow .en) { text-transform: uppercase; font-size: 11px; }
+  .st-arcade .cx .sep { background: var(--rc, var(--accent)); width: 2px; }
+  /* Icône : logo de rang + MMR (fin de partie : verdict + variation) */
+  .st-icon .cx > :not(.badge):not(.cx-main):not(.cx-keep) { display: none; }
+  .st-icon .cx-main .cx-sub, .st-icon :is(.cx-thin, .cx-spark, .timer) { display: none; }
+  .st-icon .cx + .cx { display: none; }
+  .st-icon .cx-prow { grid-template-columns: 22px 120px 46px; }
+  .st-icon .cx-prow .en { display: none; }
+  .st-icon .cx-mmr { font-size: 18px; }
+  /* Rang : fond plein teinté à la couleur du rang (du verdict en fin de partie) */
+  .st-rank { --rk: var(--myrc, var(--rc, var(--accent))); --muted: color-mix(in srgb, var(--rk) 30%, #fff);
+             background: linear-gradient(100deg, color-mix(in srgb, var(--rk) 48%, #0a0c16),
+                                         color-mix(in srgb, var(--rk) 20%, #0a0c16)) !important;
+             border: 1px solid color-mix(in srgb, var(--rk) 70%, #fff) !important; }
+  .st-rank .cx .sep { background: color-mix(in srgb, var(--rk) 45%, rgba(255,255,255,.3)); }
+  .st-rank .cx-pill { background: rgba(0,0,0,.25); }
+  .st-rank .cx-prow .nm { color: #fff; }
+  /* Équipe : liseré et lueur bleus ou orange selon ton camp (couleur du rang hors match) */
+  .st-team { --tmc: var(--tm, var(--rc, var(--accent))); background: rgba(8,11,20,.9) !important; border: none !important;
+             border-left: 4px solid var(--tmc) !important; border-radius: 0 !important;
+             box-shadow: inset 70px 0 50px -45px color-mix(in srgb, var(--tmc) 45%, transparent),
+                         0 6px 18px rgba(0,0,0,.4) !important; }
+  .st-team :is(.cx-mmr, .cx-verdict) { text-transform: uppercase; }
+  .st-team .cx-sub, .st-team .cx-prow .en { color: color-mix(in srgb, var(--tmc) 35%, #c9d0e4); }
+  .st-team .cx .sep { background: color-mix(in srgb, var(--tmc) 55%, transparent); }
+  /* Stream : sans fond, gros chiffres cernés de noir, lisibles une fois la vidéo compressée */
+  .st-stream { background: transparent !important; border-color: transparent !important; box-shadow: none !important;
+               backdrop-filter: none !important; }
+  .st-stream, .st-stream * { text-shadow: -2px 0 #000, 2px 0 #000, 0 -2px #000, 0 2px #000, -1.5px -1.5px #000, 1.5px -1.5px #000,
+                                          -1.5px 1.5px #000, 1.5px 1.5px #000, 0 4px 8px rgba(0,0,0,.7); }
+  .st-stream .cx-mmr { font-size: 34px; }
+  .st-stream .cx-verdict { font-size: 26px; }
+  .st-stream :is(.cx-sub, .cx-prow .en) { color: #fff; font-size: 14px; font-weight: 700; }
+  .st-stream .cx-prow { font-size: 15px; grid-template-columns: 24px 150px 52px auto; }
+  .st-stream .cx-prow .mm { font-size: 18px; }
+  .st-stream .cx-pill { background: none; font-size: 17px; }
+  .st-stream .cx .sep { width: 2px; background: #fff; box-shadow: 0 0 0 1.5px #000; }
+  .st-stream .badge { filter: drop-shadow(0 0 1px #000) drop-shadow(0 2px 3px rgba(0,0,0,.9)); }
+  .st-stream .cx-team { border-left-width: 4px; }
+  /* Ticker : cotation boursière, chasse fixe, flèches devant les hausses et les baisses */
+  .st-ticker { --num: "Consolas", "Lucida Console", monospace; --ui: "Consolas", "Lucida Console", monospace; font-family: var(--ui);
+               background: #000 !important; border: none !important; border-top: 2px solid var(--rc, var(--accent)) !important;
+               border-radius: 2px !important; box-shadow: 0 6px 18px rgba(0,0,0,.5) !important; backdrop-filter: none !important; }
+  .st-ticker .cx-mmr { font-size: 19px; text-shadow: none; }
+  .st-ticker :is(.cx-sub, .cx-prow .en) { color: #a8a8a8; font-size: 12px; text-transform: uppercase; }
+  .st-ticker .cx-pill { background: none; padding: 0; }
+  .st-ticker .cx .sep { background: #333; }
+  :is(.st-ticker, .st-contrast) :is(b.w, .cx-pill.up)::before { content: "▲ "; }
+  :is(.st-ticker, .st-contrast) :is(b.l, .cx-pill.down)::before { content: "▼ "; }
+  /* Contraste élevé : noir, blanc, jaune et rose (sûrs pour les daltoniens), plus gros, symboles en plus des couleurs */
+  .st-contrast { --text: #fff; --muted: #f2f2f2; --faint: #d0d0d0; --line: rgba(255,255,255,.6);
+                 --win: #ffe14d; --loss: #ff7ab0; --abandon: #ffb15c;
+                 background: #000 !important; border: 2px solid #fff !important; border-radius: 6px !important;
+                 box-shadow: none !important; backdrop-filter: none !important; }
+  .st-contrast .cx-mmr { font-size: 23px; text-shadow: none; }
+  .st-contrast :is(.cx-sub, .cx-prow .en) { font-size: 13.5px; font-weight: 600; }
+  .st-contrast .cx-prow .nm { color: #fff; }
+  .st-contrast .cx .sep { background: #fff; }
+  .st-contrast .cx-pill { background: var(--win); color: #000 !important; }
+  .st-contrast .cx-pill.down { background: var(--loss); }
+  .st-contrast .bar { background: #444; }
+  .st-contrast .cx-team { border-left-width: 4px; }
+  /* Pastilles : plus de panneau, chaque info flotte dans sa propre capsule */
+  .st-pills { --cap: rgba(10,13,24,.92); background: transparent !important; border-color: transparent !important;
+              box-shadow: none !important; backdrop-filter: none !important; padding: 0 !important; overflow: visible !important; }
+  .st-pills .cx { gap: 6px; }
+  .st-pills .cx .sep { display: none; }
+  .st-pills :is(.cx > *, .cx-spark, .cx-prow) { background: var(--cap); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 999px; padding: 4px 11px; box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+  .st-pills .cx > .badge { padding: 4px; border-radius: 50%; box-sizing: content-box; }
+  .st-pills :is(.cx-main, .cx-spark) { border-radius: 14px; }
+  .st-pills .cx-spark { width: 250px; height: 40px; margin: 6px 0; padding: 5px 12px; }
+  .st-pills .cx-thin { margin: 6px 14px 0; }
+  .st-pills .cx-verdict { background: color-mix(in srgb, var(--rc, var(--accent)) 28%, var(--cap));
+                          border-color: color-mix(in srgb, var(--rc, var(--accent)) 70%, transparent); }
+  .st-pills .cx-pill.up { background: color-mix(in srgb, var(--win) 22%, var(--cap)); }
+  .st-pills .cx-pill.down { background: color-mix(in srgb, var(--loss) 22%, var(--cap)); }
+  .st-pills .cx-team { border-left: none; padding-left: 0; gap: 4px; }
+  .st-pills .cx-prow { padding: 2px 12px 2px 5px; box-shadow: inset 3px 0 0 var(--tc), 0 4px 12px rgba(0,0,0,.35); }
+  .st-pills .timer { display: none; }
+
+  /* Studio : compositions inspirées des présentations de RL Overlay Studio.
+     Données Titane uniquement ; aucun classement mondial déduit du MMR. */
+  :is(#ingame, #session, #players, #postgame).studio-layout {
+    --muted: #aab7ca; --faint: #8593aa;
+    border: 1px solid #2a3445; border-radius: 18px; padding: 14px;
+    background: linear-gradient(115deg, #1b202b, #0b0f18 55%, #151b26);
+    box-shadow: inset 0 1px 0 #ffffff08, 0 8px 24px #0004; }
+  .studio-layout .sx-mode { color: var(--muted); font-size: 10px; font-weight: 750; letter-spacing: .12em;
+    text-transform: uppercase; overflow-wrap: anywhere; }
+  .studio-layout .sx-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .studio-layout .sx-stat { min-width: 0; padding: 4px 18px; display: flex; flex-direction: column;
+    justify-content: center; gap: 8px; }
+  .studio-layout .sx-stat + .sx-stat { border-left: 1px solid #ffffff20; }
+  .studio-layout .sx-label { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .14em;
+    text-transform: uppercase; font-style: italic; }
+  .studio-layout .sx-value { font: 800 29px/1.1 var(--num); white-space: nowrap; }
+  .studio-layout .sx-value.w { color: #33ef9b; }
+  .studio-layout .sx-value.l { color: #ff575f; }
+  .studio-layout .sx-value.up { color: #33ef9b; }
+  .studio-layout .sx-rank { display: flex; align-items: center; gap: 9px; }
+  .studio-layout .sx-foot { display: flex; justify-content: space-between; gap: 18px; margin: 12px 4px 0;
+    font-size: 11px; color: var(--muted); }
+  .studio-layout .sx-foot > span { min-width: 0; overflow-wrap: anywhere; }
+  .studio-layout .cx-spark { width: 100%; height: 44px; margin: 14px 0 0; }
+  :is(#ingame, #session).st-studio-banner { width: 600px; max-width: calc(100vw - 48px); }
+  :is(#ingame, #session).st-studio-horizontal,
+  :is(#ingame, #session).st-studio-vertical { padding: 0; border: 0; background: none; box-shadow: none; }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stats { gap: 9px; }
+  .st-studio-horizontal .sx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-studio-vertical .sx-stats { grid-template-columns: minmax(0, 1fr); }
+  :is(#ingame, #session).st-studio-horizontal { width: 570px; max-width: calc(100vw - 48px); }
+  :is(#ingame, #session).st-studio-vertical { width: 310px; max-width: calc(100vw - 48px); }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stat {
+    flex-direction: row; justify-content: space-between; align-items: center; gap: 12px;
+    min-height: 58px; padding: 10px 18px; border: 1px solid #2b3648; border-radius: 14px 30px 30px 14px;
+    background: linear-gradient(100deg, #242a36, #0c111b 48%, #141b26); }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stat + .sx-stat { border-left: 1px solid #2b3648; }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-stat.sx-rating { border-left: 3px solid var(--rc); }
+  :is(.st-studio-horizontal, .st-studio-vertical) .sx-foot { background: #0c111bed; padding: 10px 12px;
+    margin: 9px 0 0; border: 1px solid #2b3648; border-radius: 10px; }
+  :is(.st-studio-horizontal, .st-studio-vertical) .cx-spark { background: #0c111bed; border-radius: 10px; padding: 6px; }
+  :is(#ingame, #session).st-studio-tower { width: 222px; text-align: center; }
+  .st-studio-tower .sx-mode { border: 1px solid #30394a; border-radius: 999px; padding: 5px 9px; }
+  .st-studio-tower .sx-ring { width: 128px; height: 128px; border-radius: 50%; padding: 4px; margin: 16px auto 12px;
+    background: conic-gradient(from -90deg, var(--rc) var(--sx-progress), #2c3444 0); }
+  .st-studio-tower .sx-ring-inner { width: 100%; height: 100%; border-radius: 50%; background: #0c1019;
+    display: grid; place-items: center; box-shadow: inset 0 0 24px color-mix(in srgb, var(--rc) 15%, transparent); }
+  .st-studio-tower .sx-rankname { font-weight: 750; margin: 9px 0 4px; overflow-wrap: anywhere; }
+  .st-studio-tower .sx-division { color: var(--muted); font-size: 11px; }
+  .st-studio-tower .sx-mmr { font: 800 38px/1.2 var(--num); margin: 12px 0; }
+  .st-studio-tower .sx-mmr small { font: 700 10px var(--ui); color: var(--muted); }
+  .st-studio-tower .sx-next { display: inline-block; color: #e9d29a; background: #e8bc4920;
+    border: 1px solid #e8bc4940; border-radius: 999px; padding: 5px 9px; font-size: 10px; }
+  .st-studio-tower .sx-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .st-studio-tower .sx-stat { padding: 9px 4px; border: 1px solid #30394a; border-radius: 12px; background: #ffffff06; }
+  .st-studio-tower .sx-label { font-size: 8px; letter-spacing: .03em; }
+  .st-studio-tower .sx-value { font-size: 22px; }
+  .st-studio-tower .sx-foot { justify-content: center; flex-wrap: wrap; gap: 5px; }
+  #players.studio-layout { background: none; border: none; box-shadow: none; padding: 0; max-width: calc(100vw - 48px); }
+  .studio-layout .cx-team { border: 0; padding: 0; gap: 7px; }
+  .studio-layout .cx-team + .cx-team { margin-top: 14px; }
+  .studio-layout .cx-prow { grid-template-columns: 34px minmax(100px, 150px) 64px; gap: 4px 10px; padding: 9px 14px;
+    border: 1px solid #30394a; border-radius: 16px; background: linear-gradient(100deg,
+    color-mix(in srgb, var(--tc) 35%, #141a27), #080d17 62%); }
+  .studio-layout .cx-prow > .badge { grid-row: span 2; }
+  .studio-layout .cx-prow .mm { grid-column: 3; grid-row: 1 / span 2; font-size: 22px; }
+  .studio-layout .cx-prow .en { grid-column: 2; font-size: 10px; white-space: normal; }
+  .studio-layout .cx-prow.me .nm { color: #33ef9b; }
+  #postgame.studio-layout { max-width: calc(100vw - 48px); }
+  #postgame.studio-layout .cx { flex-wrap: wrap; white-space: normal; }
+  #postgame.studio-layout .cx-verdict { font-size: 23px; }
+
+  /* --- tes stats, vitesse du but, pause conseillée --------------------------------------------- */
+  #postgame .mystats { display: flex; justify-content: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .chip.rec, .cx-pill.rec { color: #ffd166; } .chip.rec b { color: #ffd166; }
+  .cx-pill.rec { background: rgba(255,209,102,.16); }
+  .tilt { margin-top: 12px; font-size: 12.5px; color: var(--muted); padding: 7px 11px; border-radius: 10px; text-align: center;
+          background: color-mix(in srgb, var(--abandon) 12%, transparent); border: 1px solid color-mix(in srgb, var(--abandon) 35%, transparent); }
+  .tilt b { color: var(--text); font-weight: 650; }
+  .cx.cx-tilt { margin-top: 6px; }
+  .cx-tilt .cx-sub b { color: var(--abandon); }
+
+  /* --- changement de rang : éclat à la couleur du nouveau rang, nouveau logo qui arrive en tournant --- */
+  /* z-index négatif : sous le contenu mais au-dessus du fond du panneau (qui crée son contexte d'empilement) */
+  .burst { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; overflow: hidden; }
+  .burst::before { content: ""; position: absolute; left: 50%; top: 50%; width: 140%; aspect-ratio: 1; margin: -70% 0 0 -70%;
+    border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--cc) 60%, transparent) 0, transparent 62%);
+    animation: burst 1.8s ease-out both; }
+  .burst::after { content: ""; position: absolute; inset: 0; transform: translateX(-110%);
+    background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.32) 50%, transparent 65%);
+    animation: sweep 1.1s .4s ease-in-out both; }
+  .burst.div::before { animation-duration: 1.3s; opacity: .6; }
+  .burst:is(.div, .down)::after { display: none; }
+  @keyframes burst { 0% { transform: scale(.15); opacity: 0; } 20% { opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
+  @keyframes sweep { to { transform: translateX(110%); } }
+  .rank-in { animation: rankin 1s cubic-bezier(.2,1.5,.35,1) .15s both; filter: drop-shadow(0 0 10px var(--cc)); }
+  @keyframes rankin { 0% { transform: scale(.3) rotate(-30deg); opacity: 0; } 55% { opacity: 1; } 100% { transform: none; } }
+  .rank-down { animation: rankdown 1s ease-out .15s both; }
+  @keyframes rankdown { 0% { transform: translateY(-10px); opacity: 0; filter: grayscale(1); } 100% { transform: none; opacity: 1; filter: none; } }
+  .promo.big { font-size: 15px; letter-spacing: .2em; color: var(--cc); text-shadow: 0 0 12px color-mix(in srgb, var(--cc) 70%, transparent); }
+  @media (prefers-reduced-motion: reduce) {
+    .burst { display: none; }
+    .rank-in, .rank-down, .pop { animation: none; }
+  }
+
+  /* --- statut (petit bandeau en bas, si l'API n'est pas joignable) --------------------------- */
+  #status { bottom: 14px; left: 50%; transform: translate(-50%, 6px); padding: 7px 12px; font-size: 12px; color: var(--muted);
+            border-radius: 999px; }
+  #status.show { transform: translate(-50%, 0); }
+
+  .fire { display: inline-block; animation: flick 1.2s ease-in-out infinite; }
+  @keyframes flick { 0%,100% { transform: scale(1) rotate(-3deg); } 50% { transform: scale(1.15) rotate(3deg); } }
+  .pop { animation: pop .5s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+  /* --- barre de démo --------------------------------------------------------------------------- */
+  #demobar { position: fixed; bottom: 12px; left: 12px; display: none; gap: 6px; flex-wrap: wrap; z-index: 10; }
+  body.demo #demobar { display: flex; }
+  body.demo.capture #demobar { display: none; }
+  #demobar button { font: 600 12px var(--ui); color: var(--text); background: rgba(0,0,0,.55); border: 1px solid var(--line);
+                    padding: 7px 10px; border-radius: 8px; cursor: pointer; pointer-events: auto; }
+  #demobar button.on { background: var(--accent); color: #0b1020; }
+
+  @media (max-width: 760px) {
+    #ingame, #postgame, #players, #session { width: calc(100vw - 32px) !important; }
+    .st-studio-banner .sx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; }
+    .st-studio-banner .sx-stat:nth-child(3) { border-left: 0; }
+    :is(#ingame, #session).st-studio-tower { width: min(222px, calc(100vw - 48px)) !important; }
+    .studio-layout .sx-foot { flex-wrap: wrap; gap: 6px; }
+  }

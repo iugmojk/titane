@@ -1,5 +1,6 @@
 import http.client
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,9 +31,12 @@ class TestStatsServer(unittest.TestCase):
     def test_page_data_and_icons(self):
         code, ctype, body = self.get("/")
         self.assertEqual((code, ctype), (200, "text/html; charset=utf-8"))
-        self.assertIn(b"api/stats", body)
-        self.assertEqual(self.get("/common.js")[0], 200)
-        self.assertEqual(self.get("/statscore.js")[0], 200)
+        # Chaque fichier que la page charge (CSS, scripts, extras) est servi
+        refs = re.findall(rb'(?:src|href)="([^"]+)"', body)
+        self.assertGreater(len(refs), 10)
+        for ref in refs:
+            self.assertEqual(self.get("/" + ref.decode())[0], 200, ref)
+        self.assertIn(b"api/stats", self.get("/stats-demo.js")[2])
         code, _, body = self.get("/api/stats?t=1")
         self.assertEqual(code, 200)
         # Les logos passent par le serveur : un navigateur n'ouvre pas les fichiers locaux

@@ -622,7 +622,8 @@ class TestStylesInSync(unittest.TestCase):
     def test_python_and_overlay_style_lists_match(self):
         import re
 
-        html = (Path(__file__).resolve().parent.parent / "web" / "overlay.html").read_text(encoding="utf-8")
+        web = Path(__file__).resolve().parent.parent / "web"
+        html = "".join((web / n).read_text(encoding="utf-8") for n in ("overlay.html", "overlay.js", "overlay.css"))
         m = re.search(r"const ALL_STYLES = \[(.*?)\];", html, re.S)
         self.assertIsNotNone(m)
         js = re.findall(r'"([a-z-]+)"', m.group(1))
