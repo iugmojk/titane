@@ -182,6 +182,7 @@ class TestRemoteFetch(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+        cls.srv.server_close()
 
     def test_requires_key(self):
         with self.assertRaises(RuntimeError) as ctx:
@@ -251,6 +252,7 @@ class TestRemoteRealShape(unittest.TestCase):
             self.assertEqual(len(_RealShapeHandler.calls), 1)
         finally:
             srv.shutdown()
+            srv.server_close()
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
