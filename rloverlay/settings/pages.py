@@ -9,11 +9,11 @@ from typing import Callable
 from PySide6.QtCore import QStandardPaths, QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QSlider,
-    QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton,
+    QSlider, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from .. import APP_NAME, config as config_mod, gamemode
+from .. import APP_NAME, backup, config as config_mod, gamemode
 from ..config import ACTION_LABELS, ANCHORS, ANCHOR_LABELS, OVERLAY_LABELS, STYLES
 from ..gamepad import binding_label
 from .theme import PREVIEW_FOR
@@ -323,6 +323,10 @@ class SettingsPages:
             lag_data.setToolTip("Toutes les mesures de lag, seconde par seconde, de toutes tes parties (JSON)")
             lag_data.clicked.connect(self._lag_data)
             data_row.addWidget(lag_data)
+        restore = QPushButton("Restaurer une sauvegarde…")
+        restore.setToolTip("Remplace l'historique par une des sauvegardes quotidiennes, au prochain démarrage")
+        restore.clicked.connect(self._restore)
+        data_row.addWidget(restore)
         data_row.addStretch(1)
         self.export_result = label("Exporter : toutes tes parties (score, stats, joueurs, buts), l'évolution du "
                                    "MMR et les pings dans un seul fichier JSON qui s'explique lui-même, prêt à "
@@ -484,6 +488,38 @@ class SettingsPages:
         plural = "s" if n > 1 else ""
         verb = f"{done}{plural}" if done == "exportée" else done
         self.export_result.setText(f"{n} partie{plural} {verb} : {Path(path).name} ✓")
+        set_tone(self.export_result, "ok")
+
+    def _restore(self) -> None:
+        ddir = config_mod.data_dir()
+        pending = backup.pending_restore(ddir)
+        if pending is not None:
+            if QMessageBox.question(self, "Restauration prévue",
+                                    f"La sauvegarde {pending.name} sera restaurée au prochain démarrage.\n"
+                                    "Annuler cette restauration ?") == QMessageBox.Yes:
+                backup.cancel_restore(ddir)
+                self.export_result.setText("Restauration annulée : l'historique reste tel quel.")
+                set_tone(self.export_result, "ok")
+            return
+        folder = ddir / "backups"
+        path, _ = QFileDialog.getOpenFileName(self, "Restaurer une sauvegarde", str(folder),
+                                              "Sauvegarde (history-*.db)")
+        if not path:
+            return
+        if QMessageBox.question(self, "Restaurer une sauvegarde",
+                                f"Remplacer tout l'historique par {Path(path).name} ?\n\n"
+                                "Les parties jouées depuis cette sauvegarde disparaîtront de l'historique. "
+                                "L'historique actuel sera gardé à part dans le dossier backups."
+                                ) != QMessageBox.Yes:
+            return
+        try:
+            backup.request_restore(ddir, Path(path))
+        except (backup.BackupError, OSError) as e:
+            self.export_result.setText(f"Restauration impossible : {e}")
+            set_tone(self.export_result, "err")
+            return
+        self.export_result.setText(f"Restauration de {Path(path).name} prête : quitte RLOverlay (clic droit sur "
+                                   "l'icône → Quitter) et relance-le.")
         set_tone(self.export_result, "ok")
 
     def _test_remote(self) -> None:

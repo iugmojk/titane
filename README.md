@@ -294,8 +294,15 @@ Un logo manquant est remplacé par le badge dessiné.
 précédente est migrée automatiquement (choix conservés).
 
 **Sauvegardes.** Chaque jour où l'app tourne, une copie de `history.db` part dans
-`%APPDATA%\RLOverlay\backups\history-AAAA-MM-JJ.db` ; les 7 dernières sont gardées, rien ne quitte le PC. Pour
-restaurer : quitter RLOverlay, copier la sauvegarde voulue à la place de `history.db`, relancer.
+`%APPDATA%\RLOverlay\backups\history-AAAA-MM-JJ.db` ; les 7 dernières sont gardées, rien ne quitte le PC. Chaque
+copie est vérifiée avant d'être gardée : une copie abîmée ne remplace aucune ancienne, et l'échec se voit sur
+l'icône (infobulle et ligne du menu, sans notification). Pour restaurer : Paramètres → Avancé → **Restaurer une
+sauvegarde…**, puis quitter et relancer RLOverlay. L'historique remplacé reste dans
+`backups\history-avant-restauration-….db`, jamais effacé automatiquement.
+
+**Journal.** `%APPDATA%\RLOverlay\logs\rloverlay.log` (et `veilleur.log` pour l'ouverture avec le jeu), 1 Mo
+× 4 fichiers au plus : démarrage, sauvegardes, migrations, erreurs. Une erreur qui se répète n'est notée qu'une
+fois. Clic droit sur l'icône → **Ouvrir le journal**.
 
 - **Seuils de rangs** : estimations communautaires 2026 pour le 2v2, ajustables dans
   `%APPDATA%\RLOverlay\ranks.json` : `{"2v2": [min Bronze I, …, min SSL]}`.

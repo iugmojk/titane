@@ -18,7 +18,8 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
 
-from . import companions, gamemode
+from . import applog, companions, gamemode
+from .applog import swallowed
 from .winutil import GAME_EXE, IS_WINDOWS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -194,21 +195,21 @@ def open_companions(dashboard: int | None = None) -> None:
     try:
         companions.open_all(companions.settings(), pids_of, show_dashboard=lambda: fire(dashboard))
     except Exception:  # noqa: BLE001 — une appli introuvable ne doit pas arrêter le veilleur
-        pass
+        swallowed("Ouverture des applis compagnes")
 
 
 def start_game_mode() -> None:
     try:
         gamemode.start(companions.settings())
     except Exception:  # noqa: BLE001 — Yoru ou Luma introuvables ne doivent pas arrêter le veilleur
-        pass
+        swallowed("Mode jeu (début)")
 
 
 def stop_game_mode() -> None:
     try:
         gamemode.stop(companions.settings())
     except Exception:  # noqa: BLE001
-        pass
+        swallowed("Mode jeu (fin)")
 
 
 def watch_loop(exes: Callable[[], set[str]], app_running: Callable[[], bool], launch: Callable[[], None],
@@ -239,6 +240,12 @@ def main() -> int:
     handle, taken = hold_mutex(WATCH_MUTEX)
     if taken:
         return 0  # un veilleur tourne déjà
+    try:
+        from .config import data_dir
+
+        applog.setup(data_dir() / "logs", applog.WATCHER_LOG_NAME)
+    except OSError:
+        pass  # sans journal, le veilleur fonctionne quand même
     dashboard = event(DASHBOARD_EVENT)  # gardé ouvert : un signal survit au démarrage de l'app
     # Le mode jeu attend parfois Luma (jusqu'à 30 s) : dans un fil à part, pour que le veilleur continue de voir le jeu.
     watch_loop(running_exes, lambda: mutex_exists(APP_MUTEX), launch_app, lambda: registered() is not None,

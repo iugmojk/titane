@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from .applog import swallowed
 from .store import Store
 
 MODULES = ["boost", "movement", "positioning"]
@@ -168,6 +169,7 @@ def scan(store: Store, dirs: list[Path], analyze_fn: Callable[[Path], dict] = an
             try:
                 r = analyze_fn(f)
             except Exception:  # replay tronqué ou d'une version que la bibliothèque ne lit pas
+                swallowed("Replay illisible")
                 store.save_replay(f.name, st.st_mtime, st.st_size, None)
                 counts["failed"] += 1
                 continue
@@ -206,5 +208,6 @@ class ReplayWatcher:
             try:
                 scan(self.store, self.dirs, stop=self._stop)
             except Exception:  # base fermée pendant l'arrêt, dossier retiré… : on réessaie au passage suivant
-                pass
+                if not self._stop.is_set():
+                    swallowed("Lecture des replays")
             self._stop.wait(max(5.0, self.every - (time.monotonic() - started)))

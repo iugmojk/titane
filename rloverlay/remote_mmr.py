@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from .applog import swallowed
 from . import __version__
 from .ranks import mu_to_mmr
 
@@ -292,6 +293,7 @@ class RemoteMmr(threading.Thread):
                 self.last_error = None
             except Exception as e:  # réseau, HTTP, JSON… : l'overlay retombe sur l'historique
                 self.last_error = str(e)[:200]
+                swallowed("MMR distant", e)
                 if not self._stop_event.is_set():
                     self.on_result({}, self.last_error)
             finally:

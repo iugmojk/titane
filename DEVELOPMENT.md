@@ -59,9 +59,12 @@ de rendu *et* les données factices `DEMO` du même fichier (utilisées par `?de
   dans `migrate()` et un test dans `tests/test_settings.py` (les choix de l'utilisateur doivent survivre).
   La fenêtre de paramètres renvoie un dict complet à `App.apply_config`, qui modifie `cfg` **sur place**
   (le moteur partage la même référence).
-- **Historique SQLite** (`history.db`, WAL, une connexion partagée entre threads sous `Store.lock`) : le
-  schéma n'utilise que `CREATE … IF NOT EXISTS`, sans migration. Une nouvelle colonne ne s'appliquera pas
-  à une base existante sans `ALTER TABLE` explicite.
+- **Historique SQLite** (`history.db`, WAL, une connexion partagée entre threads sous `Store.lock`) :
+  `SCHEMA` crée la dernière forme des tables, `MIGRATIONS` (numérotées par `PRAGMA user_version`) met à jour
+  une base existante. Changer le schéma → modifier `SCHEMA`, ajouter une étape et un test dans
+  `tests/test_schema.py`. Une base plus récente que l'app n'est pas touchée.
+- **Erreurs avalées** (`except Exception` volontaires) : appeler `applog.swallowed("<endroit>")`, qui note la
+  première de chaque type dans `logs\rloverlay.log`. L'app tourne sous `pythonw` : `print` n'arrive nulle part.
 - **Spécifique Windows** : `winutil` (touches, fenêtre au premier plan) et `gamepad` (winmm, lecture
   seule, ne jamais envoyer de rapport à la manette) sont protégés par `IS_WINDOWS` et renvoient des
   valeurs neutres ailleurs ; c'est ce qui permet de tester le moteur sous Linux.

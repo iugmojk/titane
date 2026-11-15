@@ -22,7 +22,8 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from . import APP_NAME, __version__
-from . import autostart, backup, sessioncard
+from . import applog, autostart, backup, sessioncard
+from .applog import log, swallowed
 from . import config as config_mod
 from .bindings import BindingTracker
 from .engine import Engine
@@ -142,13 +143,26 @@ class StatsWindow(QWidget):
 
 
 class App:
-    def __init__(self, args: argparse.Namespace):
+    def __init__(self, args: argparse.Namespace, log_file: Path | None = None):
         self.args = args
+        self.log_file = log_file or config_mod.data_dir() / "logs" / applog.LOG_NAME
         self.cfg = config_mod.load()
         if args.port:
             self.cfg["statsapi_port"] = args.port
         ddir = config_mod.data_dir()
+        self.notes: list[str] = []  # messages du démarrage, montrés une fois l'icône posée
+        try:
+            restored = backup.apply_pending_restore(ddir)
+        except backup.BackupError as e:
+            log.error("Restauration annulée : %s", e)
+            self.notes.append(f"Restauration annulée : {e}. L'historique actuel est gardé.")
+        else:
+            if restored:
+                log.info("Historique restauré depuis %s", restored.name)
+                self.notes.append(f"Historique restauré depuis {restored.name}. L'ancien est gardé dans backups.")
         self.store = Store(ddir / "history.db")
+        self.backup_problem: str | None = None  # écrit par le thread de sauvegarde, lu par le timer lent
+        self._shown_backup_problem: str | None = None
         self.ranks = RankTable.load(ddir / "ranks.json")
         self.rank_icon_files = find_rank_icons(ddir / "ranks", PROJECT_RANKS_DIR)
         self.rank_icons = {t: QUrl.fromLocalFile(str(f)).toString() for t, f in self.rank_icon_files.items()}
@@ -190,6 +204,7 @@ class App:
         self.fast.start(80)
         self.slow = QTimer()
         self.slow.timeout.connect(self.engine.tick)
+        self.slow.timeout.connect(self._show_backup_status)
         self.slow.start(1000)
         # Config du PC et du jeu, gardée à chaque changement pour relier le lag à un pilote, un réglage…
         self.machine = QTimer()
@@ -264,16 +279,31 @@ class App:
             try:
                 self.store.add_machine_snapshot(machine_info(rl_config_dir(self.log_path)))
             except Exception:  # une mesure ratée ne doit jamais gêner l'app
-                pass
+                swallowed("Config du PC")
         threading.Thread(target=run, daemon=True, name="Machine").start()
 
     def _backup(self) -> None:
         def run() -> None:
             try:
-                backup.daily_backup(self.store, self.ddir / "backups")
-            except Exception as e:  # disque plein, dossier protégé… : l'app continue
-                print(f"Sauvegarde impossible : {e}", file=sys.stderr)
+                written = backup.daily_backup(self.store, self.ddir / "backups")
+            except Exception as e:  # disque plein, dossier protégé, copie abîmée… : l'app continue
+                log.error("Sauvegarde impossible : %s", e, exc_info=not isinstance(e, backup.BackupError))
+                self.backup_problem = f"Sauvegarde du jour impossible : {e}"
+            else:
+                self.backup_problem = None
+                if written:
+                    log.info("Sauvegarde vérifiée : %s", written.name)
         threading.Thread(target=run, daemon=True, name="Backup").start()
+
+    def _show_backup_status(self) -> None:
+        """Une sauvegarde ratée se voit sur l'icône (infobulle et menu), sans notification sonore."""
+        if self.backup_problem == self._shown_backup_problem:
+            return
+        self._shown_backup_problem = self.backup_problem
+        tip = f"{APP_NAME} {__version__}"
+        self.tray.setToolTip(f"{tip}\n{self.backup_problem}" if self.backup_problem else tip)
+        self.act_backup_problem.setText(f"{self.backup_problem} · voir le journal" if self.backup_problem else "")
+        self.act_backup_problem.setVisible(bool(self.backup_problem))
 
     def _sync_autostart(self) -> None:
         try:
@@ -404,6 +434,11 @@ class App:
         act_data.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_mod.data_dir()))))
         act_cfg = QAction("Ouvrir la configuration")
         act_cfg.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_mod.config_path()))))
+        act_log = QAction("Ouvrir le journal")
+        act_log.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.log_file))))
+        self.act_backup_problem = QAction("")
+        self.act_backup_problem.setVisible(False)
+        self.act_backup_problem.triggered.connect(act_log.trigger)
         act_quit = QAction("Quitter")
         act_quit.triggered.connect(QApplication.quit)
         for a in (self.act_hide, self.act_preview):
@@ -411,11 +446,16 @@ class App:
         menu.addSeparator()
         menu.addAction(act_data)
         menu.addAction(act_cfg)
+        menu.addAction(act_log)
+        menu.addAction(self.act_backup_problem)
         menu.addSeparator()
         menu.addAction(act_quit)
-        self._actions = [act_settings, act_stats, act_stats_web, act_card, act_reset, act_data, act_cfg, act_quit]  # garder des références
+        self._actions = [act_settings, act_stats, act_stats_web, act_card, act_reset, act_data, act_cfg, act_log,
+                         act_quit]  # garder des références
         self.tray.setContextMenu(menu)
         self.tray.show()
+        for note in self.notes:
+            self.tray.showMessage(APP_NAME, note)
         if not self.log_path:
             self.tray.showMessage(APP_NAME, "Launch.log introuvable : ouvre Rocket League une fois, "
                                             "ou indique son chemin dans la configuration.")
@@ -526,11 +566,13 @@ def main(argv: list[str] | None = None) -> int:
     # Signale au veilleur (ouverture avec Rocket League) que l'app tourne déjà. Le handle n'est jamais
     # fermé : le mutex vit jusqu'à la fin du processus.
     autostart.hold_mutex(autostart.APP_MUTEX)
+    log_file = applog.setup(config_mod.data_dir() / "logs")
+    log.info("Démarrage de %s %s", APP_NAME, __version__)
     qapp = QApplication(sys.argv[:1])
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setApplicationName(APP_NAME)
     qapp.setWindowIcon(make_icon())
-    app = App(args)
+    app = App(args, log_file)
     app.start()
     try:
         return qapp.exec()

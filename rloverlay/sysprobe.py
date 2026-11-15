@@ -23,6 +23,8 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
+from .applog import swallowed
+
 IS_WINDOWS = sys.platform == "win32"
 GAME_EXE = "rocketleague.exe"
 WAN_TARGET = "1.1.1.1"      # résolveur DNS de Cloudflare : répond au ping, proche de partout
@@ -388,6 +390,7 @@ class Probe(threading.Thread):
                         self._net = sampler.net
                 s = sampler.sample()
             except Exception:  # une mesure ratée ne doit jamais gêner l'overlay
+                swallowed("Mesure du PC")
                 s = None
             if s:
                 with self._lock:

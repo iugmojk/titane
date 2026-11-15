@@ -16,6 +16,7 @@ import time
 from ctypes import wintypes
 from typing import Callable
 
+from .applog import swallowed
 from .luma import DEFAULT_PORT, LUMA_HOST, TIMEOUT_SEC
 from .winutil import IS_WINDOWS
 
@@ -133,6 +134,7 @@ class MusicWatcher(threading.Thread):
             try:
                 sample = self.read(int((self.cfg.get("luma") or {}).get("port") or DEFAULT_PORT))
             except Exception:  # une lecture ratée ne doit jamais gêner l'overlay
+                swallowed("Musique")
                 sample = None
             if sample is not None:
                 self.record({**sample, "at": time.time()})

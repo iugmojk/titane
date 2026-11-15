@@ -12,8 +12,9 @@ import json
 import socket
 import threading
 import time
-import traceback
 from typing import Callable
+
+from .applog import swallowed
 
 HITCH_SEC = 0.15  # au-delà, l'image qui tarde se voit à l'écran
 PAUSE_SEC = 5.0   # au-delà, c'est un chargement ou une pause, pas un figeage
@@ -154,4 +155,4 @@ class StatsApiClient(threading.Thread):
                 try:
                     fn(*args)
                 except Exception:  # un bug d'affichage ne doit pas couper la connexion
-                    traceback.print_exc()
+                    swallowed(f"API de stats ({getattr(fn, '__name__', fn)})")

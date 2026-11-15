@@ -10,6 +10,8 @@ import time
 import zlib
 from pathlib import Path
 
+from .applog import log
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id          TEXT PRIMARY KEY,       -- 'epic:…' / 'steam:…'
@@ -124,8 +126,25 @@ CREATE TABLE IF NOT EXISTS machine_snapshots (
 """
 # Valeurs de machine_info qui bougent d'une mesure à l'autre sans que la config change
 VOLATILE_MACHINE_KEYS = {"network": ("signal", "link_mbps")}
-ADDED_COLUMNS = {"match_players": [("touches", "INTEGER"), ("demoed", "INTEGER"), ("hit_max", "REAL")],
-                 "matches": [("party_size", "INTEGER")]}
+
+
+def _v1_added_columns(db: sqlite3.Connection) -> None:
+    """Colonnes ajoutées avant la numérotation du schéma : une base plus ancienne les reçoit vides
+    (NULL = non mesuré). Vérifiées une à une, car une base en version 0 peut déjà en avoir une partie."""
+    added = {"match_players": [("touches", "INTEGER"), ("demoed", "INTEGER"), ("hit_max", "REAL")],
+             "matches": [("party_size", "INTEGER")]}
+    for table, cols in added.items():
+        have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        for name, decl in cols:
+            if name not in have:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+
+
+# Étapes de migration, numérotées (PRAGMA user_version). SCHEMA crée toujours la dernière forme des tables ;
+# une étape amène une base existante de la version précédente à la suivante. Pour changer le schéma :
+# modifier SCHEMA, ajouter l'étape suivante ici, et un test dans tests/test_schema.py.
+MIGRATIONS = [_v1_added_columns]
+SCHEMA_VERSION = len(MIGRATIONS)
 
 
 class Store:
@@ -144,24 +163,37 @@ class Store:
         self.lock = threading.RLock()
 
     def _migrate(self) -> None:
-        """Colonnes ajoutées après coup : une base plus ancienne les reçoit vides (NULL = non mesuré)."""
-        for table, cols in ADDED_COLUMNS.items():
-            have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
-            for name, decl in cols:
-                if name not in have:
-                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
-        self.db.commit()
+        """Applique les étapes manquantes, chacune dans sa transaction. Une base d'une version plus récente
+        de l'app (retour en arrière) est laissée telle quelle."""
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            log.warning("Historique en version %s, plus récente que cette app (%s) : non migré",
+                        version, SCHEMA_VERSION)
+            return
+        for v in range(version + 1, SCHEMA_VERSION + 1):
+            try:
+                self.db.execute("BEGIN")
+                MIGRATIONS[v - 1](self.db)
+                self.db.execute(f"PRAGMA user_version = {v}")
+                self.db.execute("COMMIT")
+            except BaseException:
+                if self.db.in_transaction:  # sinon ROLLBACK lèverait à son tour et masquerait l'erreur
+                    self.db.execute("ROLLBACK")
+                raise
+            log.info("Historique migré en version %s", v)
 
     def close(self) -> None:
         with self.lock:
             self.db.close()
 
     def backup(self, dest: Path | str) -> None:
-        """Copie cohérente de toute la base (API de sauvegarde de SQLite), même pendant que l'app écrit."""
+        """Copie cohérente de toute la base (API de sauvegarde de SQLite), même pendant que l'app écrit.
+        La copie est en un seul fichier (journal classique) : elle se déplace et se vérifie telle quelle."""
         target = sqlite3.connect(str(dest))
         try:
             with self.lock:
                 self.db.backup(target)
+            target.execute("PRAGMA journal_mode = DELETE")  # un seul fichier, sans -wal ni -shm à côté
         finally:
             target.close()
 
