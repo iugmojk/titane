@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton,
     QSlider, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid
 
 from .. import APP_NAME, backup, config as config_mod, gamemode
 from ..config import ACTION_LABELS, ANCHORS, ANCHOR_LABELS, OVERLAY_LABELS, STYLES
@@ -21,6 +22,41 @@ from .widgets import (
     AnchorPicker, KeyCaptureButton, PadCaptureButton, ResponsiveRow, StylePicker, card, label, scroll_page, set_tone,
     slider_row,
 )
+
+LUMA_PROFILE_PREFIX = "Profil Luma pendant la partie : "
+
+
+def _fill_luma_profiles(combo: QComboBox, keep: str, profiles: list[dict] | None) -> None:
+    """Remplit la liste ; `profiles` None = réponse de Luma pas encore arrivée. Garde le choix `keep`.
+    Les données ne changent pas d'un remplissage à l'autre : rien ne passe pour une modification."""
+    combo.blockSignals(True)
+    try:
+        combo.clear()
+        combo.addItem(LUMA_PROFILE_PREFIX + "ne pas changer", "")
+        for p in profiles or []:
+            combo.addItem(LUMA_PROFILE_PREFIX + str(p.get("name") or p["id"]), str(p["id"]))
+        if keep and combo.findData(keep) < 0:
+            combo.addItem(LUMA_PROFILE_PREFIX + keep + ("" if profiles is None else " (Luma fermé)"), keep)
+        combo.setCurrentIndex(max(0, combo.findData(keep)))
+    finally:
+        combo.blockSignals(False)
+
+
+def _load_luma_profiles(combo: QComboBox, fetch: Callable[[], list[dict]] = gamemode.luma_profiles,
+                        poll_ms: int = 100) -> threading.Thread:
+    """Lit les profils dans un thread, puis remplit la liste depuis la boucle Qt."""
+    box: dict = {}
+    th = threading.Thread(target=lambda: box.update(profiles=fetch()), daemon=True, name="Profils Luma")
+    th.start()
+
+    def check() -> None:
+        if th.is_alive():
+            QTimer.singleShot(poll_ms, check)
+        elif isValid(combo):  # la page a pu être reconstruite (Annuler) entre-temps
+            _fill_luma_profiles(combo, str(combo.currentData() or ""), box.get("profiles") or [])
+
+    QTimer.singleShot(poll_ms, check)
+    return th
 
 
 class SettingsPages:
@@ -360,16 +396,11 @@ class SettingsPages:
         self.g_with_lmstudio.setChecked(bool(with_game.get("unload_lmstudio", False)))
         self.g_with_yoru = QCheckBox("Mettre en pause l'upscale manga de Yoru pendant la partie")
         self.g_with_yoru.setChecked(bool(with_game.get("pause_yoru", False)))
-        # Profils lus dans Luma à l'ouverture des paramètres ; Luma fermé : le choix enregistré reste proposé.
+        # Profils lus dans Luma en arrière-plan (Luma fermé : Windows met 2 s à refuser la connexion) ; en
+        # attendant, et si Luma est fermé, le choix enregistré reste proposé.
         self.g_with_luma_profile = QComboBox()
-        self.g_with_luma_profile.addItem("Profil Luma pendant la partie : ne pas changer", "")
-        saved_profile = str(with_game.get("luma_profile") or "")
-        profiles = gamemode.luma_profiles()
-        for p in profiles:
-            self.g_with_luma_profile.addItem(f"Profil Luma pendant la partie : {p.get('name') or p['id']}", str(p["id"]))
-        if saved_profile and self.g_with_luma_profile.findData(saved_profile) < 0:
-            self.g_with_luma_profile.addItem(f"Profil Luma pendant la partie : {saved_profile} (Luma fermé)", saved_profile)
-        self.g_with_luma_profile.setCurrentIndex(max(0, self.g_with_luma_profile.findData(saved_profile)))
+        _fill_luma_profiles(self.g_with_luma_profile, str(with_game.get("luma_profile") or ""), None)
+        _load_luma_profiles(self.g_with_luma_profile)
         for box in (self.g_with_spotify, self.g_with_luma, self.g_with_dashboard, self.g_with_lmstudio,
                     self.g_with_yoru, self.g_with_luma_profile):
             self.g_autostart.toggled.connect(box.setEnabled)

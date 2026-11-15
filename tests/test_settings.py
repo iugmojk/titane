@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -200,7 +201,7 @@ class TestRemoteFetch(unittest.TestCase):
 
     def test_unreachable(self):
         with self.assertRaises(RuntimeError) as ctx:
-            fetch_players({"url": "http://127.0.0.1:9", "timeout_sec": 2}, ["epic:abc"])
+            fetch_players({"url": "http://127.0.0.1:9", "timeout_sec": 0.3}, ["epic:abc"])
         self.assertIn("injoignable", str(ctx.exception))
 
 
@@ -421,6 +422,29 @@ class TestSettingsWindow(unittest.TestCase):
                            on_preview=lambda d, l: None, pad_poll=lambda: set(), pad_count=lambda: 0,
                            account=lambda: None, **kw)
         return cfg, w
+
+    def test_luma_profiles_load_in_background_without_marking_changes(self):
+        from PySide6.QtWidgets import QComboBox
+
+        from rloverlay.settings import pages
+
+        combo = QComboBox()
+        pages._fill_luma_profiles(combo, "jeu", None)  # en attendant Luma : le choix enregistré, sans mention
+        self.assertEqual(combo.currentData(), "jeu")
+        self.assertNotIn("fermé", combo.currentText())
+        changes = []
+        combo.currentIndexChanged.connect(changes.append)
+        th = pages._load_luma_profiles(combo, lambda: [{"id": "calme", "name": "Calme"}, {"id": "jeu", "name": "Jeu"}],
+                                       poll_ms=5)
+        th.join(2)
+        deadline = time.monotonic() + 2
+        while combo.count() < 3 and time.monotonic() < deadline:
+            self.app.processEvents()
+        self.assertEqual([combo.itemData(i) for i in range(combo.count())], ["", "calme", "jeu"])
+        self.assertEqual(combo.currentText(), pages.LUMA_PROFILE_PREFIX + "Jeu")
+        self.assertEqual(changes, [])  # rien ne passe pour une modification
+        pages._fill_luma_profiles(combo, "disparu", [])  # Luma fermé
+        self.assertIn("(Luma fermé)", combo.currentText())
 
     def test_tilt_alert_settings(self):
         saved = []
