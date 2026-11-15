@@ -18,8 +18,23 @@ from .applog import swallowed
 
 HITCH_SEC = 0.15  # au-delà, l'image qui tarde se voit à l'écran
 PAUSE_SEC = 5.0   # au-delà, c'est un chargement ou une pause, pas un figeage
+RECONNECT_MIN_SEC = 1.0  # attente avant de retenter la connexion, multipliée par 1,5 à chaque échec
+RECONNECT_MAX_SEC = 5.0
 # Envoyés en plein jeu : ils ne coupent pas la mesure entre deux UpdateState (but, ralenti, pause… si)
 IN_PLAY_EVENTS = frozenset({"UpdateState", "BallHit", "ClockUpdatedSeconds", "StatfeedEvent", "CrossbarHit"})
+
+
+_LITERALS = ("true", "false", "null", "NaN", "Infinity", "-Infinity")
+_NUMBER_CHARS = frozenset("0123456789.eE+-")
+
+
+def _maybe_incomplete(buf: str, e: json.JSONDecodeError) -> bool:
+    """L'erreur peut-elle venir d'un objet coupé en fin de buffer (et non d'un objet invalide) ?"""
+    tail = buf[e.pos:]
+    return (e.pos >= len(buf) or e.msg.startswith("Unterminated string")
+            or (e.msg.startswith("Invalid \\uXXXX escape") and len(tail) < 6)
+            or any(lit.startswith(tail) for lit in _LITERALS)
+            or set(tail) <= _NUMBER_CHARS)
 
 
 class JsonStreamFramer:
@@ -39,10 +54,10 @@ class JsonStreamFramer:
                 break
             try:
                 obj, end = self._dec.raw_decode(self._buf, start)
-            except json.JSONDecodeError:
-                # Objet incomplet : on attend la suite. S'il est corrompu et que le buffer grossit
-                # trop, on se resynchronise sur le prochain "{".
-                if len(self._buf) - start > 4_000_000:
+            except json.JSONDecodeError as e:
+                # Invalide (accolade parasite…) : on se resynchronise sur le prochain "{". Incomplet : on attend
+                # la suite ; s'il grossit trop sans jamais se terminer, même resynchronisation.
+                if not _maybe_incomplete(self._buf, e) or len(self._buf) - start > 4_000_000:
                     self._buf = self._buf[start + 1:]
                     continue
                 self._buf = self._buf[start:]
@@ -118,14 +133,14 @@ class StatsApiClient(threading.Thread):
                 pass
 
     def run(self) -> None:
-        delay = 1.0
+        delay = RECONNECT_MIN_SEC
         while not self._stop.is_set():
             try:
                 with socket.create_connection((self.host, self.port), timeout=3) as s:
                     self._sock = s
                     s.settimeout(1.0)
                     self.on_status(True)
-                    delay = 1.0
+                    delay = RECONNECT_MIN_SEC
                     self._read_loop(s)
             except OSError:
                 pass
@@ -134,7 +149,7 @@ class StatsApiClient(threading.Thread):
                     self._sock = None
                     self.on_status(False)
             self._stop.wait(delay)
-            delay = min(delay * 1.5, 5.0)
+            delay = min(delay * 1.5, RECONNECT_MAX_SEC)
 
     def _read_loop(self, s: socket.socket) -> None:
         framer = JsonStreamFramer()
