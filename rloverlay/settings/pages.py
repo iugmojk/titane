@@ -445,10 +445,12 @@ class SettingsPages:
         tilt_grid.setColumnStretch(2, 1)
         self.g_tilt.toggled.connect(tilt_fields.setEnabled)
         tilt_fields.setEnabled(self.g_tilt.isChecked())
+        goal_fields = self._goal_fields()
         tilt_note = label("Un message discret sur l'écran de fin et l'overlay de session. Il s'efface dès que la "
                           "session repart (victoire, MMR qui remonte) ou avec « Nouvelle session ».", "hint")
         return scroll_page(card(label("Session", "h2"), self.g_casual,
                                 label("Décoche pour ne compter que les matchs classés.", "hint")),
+                           card(label("Objectif de session", "h2"), self.g_goal, goal_fields),
                            card(label("Pause conseillée", "h2"), self.g_tilt, tilt_fields, tilt_note),
                            card(label("Démarrage", "h2"), self.g_autostart, autostart_note,
                                 self.g_with_spotify, self.g_with_luma, self.g_with_dashboard, self.g_with_lmstudio,
@@ -458,6 +460,54 @@ class SettingsPages:
                            card(label("Éclairage (Luma)", "h2"), self.g_luma, luma_note),
                            card(label("Musique", "h2"), self.g_music, music_note),
                            card(label("Données", "h2"), data_row, self.export_result))
+
+    def _goal_fields(self) -> QWidget:
+        """Objectif de session et carillon : crée self.g_goal (case) et renvoie les champs qu'elle active."""
+        goal, chime = self.cfg.get("session_goal") or {}, self.cfg.get("chime") or {}
+        self.g_goal = QCheckBox("Me fixer un objectif pour la session")
+        self.g_goal.setChecked(bool(goal.get("enabled", False)))
+        self.g_goal_kind = QComboBox()
+        self.g_goal_kind.addItem("MMR gagné", "mmr")
+        self.g_goal_kind.addItem("Victoires", "wins")
+        self.g_goal_kind.setCurrentIndex(max(0, self.g_goal_kind.findData(goal.get("kind", "mmr"))))
+        self.g_goal_target = QSpinBox()
+        self.g_goal_target.setRange(1, 500)
+        self.g_goal_target.setMinimumWidth(130)
+        self.g_goal_target.setValue(int(goal.get("target", 50)))
+        self.g_chime = QCheckBox("Carillon discret quand l'objectif est atteint")
+        self.g_chime.setChecked(bool(chime.get("enabled", True)))
+        self.g_chime_volume = QSlider(Qt.Horizontal)
+        self.g_chime_volume.setRange(5, 100)
+        self.g_chime_volume.setSingleStep(5)
+        self.g_chime_volume.setValue(int(chime.get("volume", 25)))
+        listen = QPushButton("Écouter")
+        listen.setEnabled(self.on_chime_test is not None)
+        listen.clicked.connect(lambda: self.on_chime_test and self.on_chime_test(self.g_chime_volume.value()))
+        volume = slider_row(self.g_chime_volume, "%")
+        volume.addWidget(listen)
+        fields = QWidget()
+        fields.setObjectName("plain")
+        grid = QGridLayout(fields)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(14)
+        what = QHBoxLayout()
+        what.setSpacing(8)
+        what.addWidget(self.g_goal_kind)
+        what.addWidget(self.g_goal_target)
+        what.addStretch(1)
+        grid.addWidget(label("Objectif", "hint"), 0, 0)
+        grid.addLayout(what, 0, 1)
+        grid.addWidget(self.g_chime, 1, 0, 1, 2)
+        grid.addWidget(label("Volume du carillon", "hint"), 2, 0)
+        grid.addLayout(volume, 2, 1)
+        grid.addWidget(label("Une jauge sur l'overlay de session et l'écran de fin. Le MMR se compte dans le mode "
+                             "suivi ; « Nouvelle session » remet l'objectif à zéro.", "hint"), 3, 0, 1, 2)
+        grid.setColumnStretch(1, 1)
+        self.g_goal.toggled.connect(fields.setEnabled)
+        fields.setEnabled(self.g_goal.isChecked())
+        self.g_chime.toggled.connect(self.g_chime_volume.setEnabled)
+        self.g_chime_volume.setEnabled(self.g_chime.isChecked())
+        return fields
 
     # --- actions -------------------------------------------------------------------------------
     def _refresh_pads(self) -> None:

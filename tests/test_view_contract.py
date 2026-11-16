@@ -71,7 +71,8 @@ class TestViewContract(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name) / "t.db")
         self.cfg = {"count_casual": True, "postgame_seconds": 25,
-                    "overlays": {"ingame": True, "postgame": True, "session": True, "players": True}}
+                    "overlays": {"ingame": True, "postgame": True, "session": True, "players": True},
+                    "session_goal": {"enabled": True, "kind": "mmr", "target": 50}}
         self.e = Engine(self.store, RankTable(), self.cfg)
         self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "Moi"}), False)
         self.views: list[dict] = []

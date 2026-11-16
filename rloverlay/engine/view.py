@@ -75,6 +75,16 @@ class EngineView:
             return {"reason": "drop", "losses": None, "mmr_delta": d}
         return None
 
+    def _goal(self, session: dict) -> dict | None:
+        """Objectif de la session (Paramètres → Avancé) : progression et atteinte."""
+        g = self.cfg.get("session_goal") or {}
+        target = int(g.get("target") or 0)
+        if not g.get("enabled") or target <= 0:
+            return None
+        kind = "wins" if g.get("kind") == "wins" else "mmr"
+        value = (session.get("wins") or 0) if kind == "wins" else session.get("mmr_delta")
+        return {"kind": kind, "target": target, "value": value, "done": value is not None and value >= target}
+
     def _session_block(self, pl: int | None) -> dict:
         matches = self._derived_stats()["session"]
         counted = [m for m in matches if m["result"] in ("W", "L", "A")]
@@ -109,6 +119,7 @@ class EngineView:
                 "streak": streak,
                 "session": session_block,
                 "tilt": self._tilt(session_block, streak),
+                "goal": self._goal(session_block),
                 "remote": {"enabled": bool(self.remote is not None and getattr(self.remote, "enabled", False)),
                            "error": self.remote_error},
                 "hotkeys": {"players": self._binding_label("players"),

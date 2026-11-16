@@ -24,6 +24,7 @@ from . import applog, autostart, backup, sessioncard
 from .applog import log, swallowed
 from . import config as config_mod
 from .bindings import BindingTracker
+from .chime import Chime
 from .cli import report_cli, rl_config_dir
 from .engine import Engine
 from .export import write_export
@@ -105,6 +106,13 @@ class App:
         self._last_push: dict | None = None
         self._last_json = ""
         self._shown = False
+        # Carillon quand l'objectif de session est atteint ; (objectif, atteint) vu au tick précédent
+        try:
+            self.chime: Chime | None = Chime(ddir / "chime.wav")
+        except Exception:  # QtMultimedia indisponible, dossier protégé… : l'app reste muette
+            swallowed("Carillon")
+            self.chime = None
+        self._goal_seen: tuple | None = None
 
         self.tray = Tray(self)
         for note in self.notes:
@@ -230,7 +238,7 @@ class App:
                 on_export=lambda path: write_export(path, self.store, self.ranks),
                 on_report=lambda path: write_report(path, self.store, rl_config_dir(self.log_path)),
                 on_lag_data=lambda path: write_lag_data(path, self.store),
-                on_session_card=self.save_session_card,
+                on_session_card=self.save_session_card, on_chime_test=self.play_chime,
                 rank_icons=self.rank_icon_files, toggles=(self.tray.act_hide, self.tray.act_preview))
         self.settings_win.show()
         self.settings_win.raise_()
@@ -295,6 +303,21 @@ class App:
         account = self.engine.account or self.store.last_account()
         return {**build_stats(self.store, self.ranks, account), "rank_icons": self.rank_icons}
 
+    def _check_goal(self, goal: dict | None) -> None:
+        """Carillon au moment où l'objectif est atteint : pas au démarrage, ni quand on vient de le changer."""
+        key = (goal["kind"], goal["target"]) if goal else None
+        done = bool(goal and goal["done"])
+        if self._goal_seen == (key, False) and done:
+            self.play_chime()
+        self._goal_seen = (key, done)
+
+    def play_chime(self, volume: float | None = None) -> None:
+        """Carillon au volume réglé, ou à `volume` (bouton « Écouter » des paramètres, même carillon coupé)."""
+        c = self.cfg.get("chime") or {}
+        if self.chime is None or (volume is None and not c.get("enabled", True)):
+            return
+        self.chime.play(c.get("volume", 25) if volume is None else volume)
+
     def preview_layout(self, demo: str, layout: dict) -> None:
         """Affiche quelques secondes une démo à la position réglée (même sans le jeu)."""
         self._demo = (demo, layout, time.monotonic() + 6)
@@ -329,6 +352,7 @@ class App:
 
         if self.engine.dirty or self._base is None:
             self._base = self.engine.view()
+            self._check_goal(self._base.get("goal"))
         state = {**self._base, "show_status": self.preview, "rank_icons": self.rank_icons}
         if self.hidden or not focused:
             state["visible"] = {k: False for k in state["visible"]}

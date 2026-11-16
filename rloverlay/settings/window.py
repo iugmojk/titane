@@ -33,6 +33,7 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
                  on_report: Callable[[Path], int] | None = None,
                  on_lag_data: Callable[[Path], int] | None = None,
                  on_session_card: Callable[[], Path | None] | None = None,
+                 on_chime_test: Callable[[float], None] | None = None,
                  dashboard: Callable[[], dict | None] | None = None, rank_icons: dict[str, Path] | None = None,
                  toggles: tuple[QAction, ...] = ()):
         super().__init__()
@@ -45,6 +46,7 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
         self.on_report = on_report          # (chemin) -> nombre de parties dans le rapport de lag
         self.on_lag_data = on_lag_data      # (chemin) -> nombre de parties dans les mesures brutes du lag
         self.on_session_card = on_session_card  # () -> image de la session enregistrée, ou None sans partie
+        self.on_chime_test = on_chime_test  # (volume en %) -> joue le carillon une fois
         self.dashboard = dashboard          # () -> dernier état de l'overlay (Engine.view), ou None sans le jeu
         self.rank_icons = rank_icons or {}  # tier -> logo de rang fourni par l'utilisateur
         self.toggles = toggles              # actions cochables du menu de l'icône (masquer, toujours afficher)
@@ -294,6 +296,10 @@ class SettingsWindow(HomePage, SettingsPages, QWidget):
                                                unload_lmstudio=self.g_with_lmstudio.isChecked(),
                                                pause_yoru=self.g_with_yoru.isChecked(),
                                                luma_profile=self.g_with_luma_profile.currentData() or "")
+        cfg.setdefault("session_goal", {}).update(enabled=self.g_goal.isChecked(),
+                                                  kind=self.g_goal_kind.currentData() or "mmr",
+                                                  target=self.g_goal_target.value())
+        cfg.setdefault("chime", {}).update(enabled=self.g_chime.isChecked(), volume=self.g_chime_volume.value())
         cfg.setdefault("tilt", {}).update(enabled=self.g_tilt.isChecked(), losses=self.g_tilt_losses.value(),
                                           mmr_drop=self.g_tilt_drop.value())
         cfg.update(count_casual=self.g_casual.isChecked(), only_when_game_focused=self.g_focus.isChecked(),

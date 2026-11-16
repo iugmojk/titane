@@ -55,6 +55,22 @@ function tiltText(t) {
   return `☕ ${why} · une petite pause ?`;
 }
 
+/* Objectif de session (Paramètres → Avancé) : texte et jauge. compact : version d'une ligne des styles Compact/Minimal */
+function goalText(g) {
+  const unit = g.kind === "wins" ? (g.target > 1 ? "victoires" : "victoire") : "MMR";
+  const val = g.value == null ? "—" : g.kind === "wins" ? fmt(g.value) : sign(g.value);
+  const goal = g.kind === "wins" ? fmt(g.target) : sign(g.target);
+  return g.done ? `Objectif atteint · <b>${val}</b> ${unit}` : `Objectif <b>${val}</b> / ${goal} ${unit}`;
+}
+function goalHtml(g, compact = false) {
+  if (!g) return "";
+  const ratio = g.value == null ? 0 : Math.max(0, Math.min(1, g.value / g.target));
+  const text = goalText(g);
+  const bar = `<span class="goal-bar"><i style="width:${Math.round(ratio * 100)}%"></i></span>`;
+  return compact ? `<div class="cx cx-goal${g.done ? " done" : ""}"><span class="cx-sub">${text}</span>${bar}</div>`
+    : `<div class="goal${g.done ? " done" : ""}"><span>${text}</span>${bar}</div>`;
+}
+
 /* Changement de rang ou de division : animé une seule fois par fin de partie */
 const DIV_ORDER = ["I", "II", "III", "IV"];
 let celebrated = "";
@@ -139,6 +155,7 @@ function renderPostgame(s) {
       <div style="font-size:12px;color:var(--muted)">${ra.next_rank ? `${esc(ra.next_rank)} dans <b class="num" style="color:var(--text)">${ra.next_rank_in}</b>` : "Rang maximum"}</div></div></div>${promo}
       <div class="prog">${progress(ra)}</div>` : ""}
     <div class="stats">${sessionChip(s.session)}${streakChip(s.streak)}${deltaChip(s.session && s.session.mmr_delta)}</div>
+    ${goalHtml(s.goal)}
     ${s.tilt && p.result !== "W" ? `<div class="tilt">${tiltText(s.tilt)}</div>` : ""}
     <div class="timer" id="pg-timer"></div>`;
   startTimer(p);
@@ -229,6 +246,7 @@ function renderSession(s) {
         <span></span>
         <span class="num ${m.delta > 0 ? "up" : m.delta < 0 ? "down" : ""}">${m.delta == null ? "" : (m.exact ? "" : "≈") + sign(m.delta)}</span></div>`).join("")
       : `<div class="m" style="grid-template-columns:1fr;color:var(--faint)">Aucune partie cette session</div>`}</div>
+    ${goalHtml(s.goal)}
     ${s.tilt ? `<div class="tilt">${tiltText(s.tilt)}</div>` : ""}
     <div class="hint">Maintiens <kbd>${esc(s.hotkeys.players)}</kbd> en partie pour voir les joueurs · <kbd>${esc(s.hotkeys.toggle)}</kbd> masque tout</div>`;
   animateNumber($("se-mmr"), s.mmr);
@@ -289,7 +307,8 @@ function renderStudio(s, panel) {
   const g = panel === "ingame" && s.ingame && s.ingame.goal;
   const delta = (se.mmr_delta == null ? "" : `<span class="${se.mmr_delta > 0 ? "up" : se.mmr_delta < 0 ? "down" : ""}">${sign(se.mmr_delta)} MMR session</span>`) +
     (g && g.kmh != null ? `<span class="pop" style="${g.record ? "color:#ffd166" : ""}">⚡ ${fmt(g.kmh)} km/h${g.record ? " · record" : ""}</span>` : "") +
-    (panel === "session" && s.tilt ? `<span>${tiltText(s.tilt)}</span>` : "");
+    (panel === "session" && s.tilt ? `<span>${tiltText(s.tilt)}</span>` : "") +
+    (panel === "session" && s.goal ? `<span class="${s.goal.done ? "up" : ""}">${goalText(s.goal)}</span>` : "");
   $(panel).style.setProperty("--rc", r ? FAMILY_COLOR(r.family) : "var(--accent)");
   const stats = stat("Victoires", se.wins || 0, "w") + stat("Défaites", se.losses || 0, "l") +
     (tower ? "" : stat("MMR", `<span class="sx-rank">${badge(r, 28)}${rating}</span>`, "", "sx-rating")) +
@@ -347,7 +366,7 @@ function renderPostgameCompact(s) {
       ${ra ? `<span class="sep"></span>${withClass(badge(ra, 24), rc && rc.badgeClass)}<span class="cx-sub"><b>${esc(shortRank(ra.name))}${ra.division ? " · " + ra.division : ""}</b></span>` : ""}
       ${pill}
       ${streakMini(s.streak)}
-    </div>${s.tilt && p.result !== "W" ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}<div class="timer" id="pg-timer"></div>`;
+    </div>${goalHtml(s.goal, true)}${s.tilt && p.result !== "W" ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}<div class="timer" id="pg-timer"></div>`;
   startTimer(p);
 }
 
@@ -383,6 +402,7 @@ function renderSessionCompact(s) {
     <div class="cx"><span class="cx-sub">Session <b class="w">${se.wins || 0}V</b> <b class="l">${se.losses || 0}D</b></span>
       ${d != null ? `<span class="sep"></span><span class="cx-sub"><b class="${d > 0 ? "w" : d < 0 ? "l" : ""}">${sign(d)}</b> MMR</span>` : ""}
       ${s.streak && s.streak.count ? `<span class="sep"></span>${streakMini(s.streak)}` : ""}</div>
+    ${goalHtml(s.goal, true)}
     ${s.tilt ? `<div class="cx cx-tilt"><span class="cx-sub">${tiltText(s.tilt)}</span></div>` : ""}`;
   animateNumber($("se-mmr"), s.mmr);
 }
@@ -445,9 +465,9 @@ window.rlUpdate = function (s) {
   const parts = {
     ingame: [styleOf(s, "ingame"), s.mmr, s.rank, s.session, s.streak, s.playlist, s.ingame && s.ingame.playlist,
              s.ingame && s.ingame.goal],
-    postgame: [styleOf(s, "postgame"), s.postgame && { ...s.postgame, seconds_left: 0 }, s.session, s.streak, s.tilt],
+    postgame: [styleOf(s, "postgame"), s.postgame && { ...s.postgame, seconds_left: 0 }, s.session, s.streak, s.tilt, s.goal],
     players: [styleOf(s, "players"), s.players, s.remote],
-    session: [styleOf(s, "session"), s.mmr, s.rank, s.session, s.session_view, s.streak, s.playlist, s.account, s.tilt],
+    session: [styleOf(s, "session"), s.mmr, s.rank, s.session, s.session_view, s.streak, s.playlist, s.account, s.tilt, s.goal],
   };
   const render = { ingame: renderIngame, postgame: renderPostgame, players: renderPlayers, session: renderSession };
   for (const k of Object.keys(render)) {

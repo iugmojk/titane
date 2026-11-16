@@ -469,6 +469,17 @@
   .tilt b { color: var(--text); font-weight: 650; }
   .cx.cx-tilt { margin-top: 6px; }
   .cx-tilt .cx-sub b { color: var(--abandon); }
+  /* --- objectif de session : texte et jauge ------------------------------------------------------ */
+  .goal { margin-top: 12px; font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 6px;
+          align-items: center; }
+  .goal b, .cx-goal b { color: var(--text); font-weight: 650; }
+  .goal-bar { display: block; width: 100%; max-width: 260px; height: 5px; border-radius: 3px; background: var(--line);
+              overflow: hidden; }
+  .goal-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width .6s ease; }
+  .goal.done b, .cx-goal.done b { color: var(--win); }
+  .done .goal-bar i { background: var(--win); }
+  .cx.cx-goal { margin-top: 6px; flex-direction: column; align-items: stretch; gap: 4px; }
+  .cx-goal .goal-bar { max-width: none; }
 
   /* --- changement de rang : éclat à la couleur du nouveau rang, nouveau logo qui arrive en tournant --- */
   /* z-index négatif : sous le contenu mais au-dessus du fond du panneau (qui crée son contexte d'empilement) */

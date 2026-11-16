@@ -70,7 +70,7 @@ La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres 
 | Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
 | Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
 | Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | parties casual comptées ou non dans la session, **pause conseillée** (défaites d'affilée, MMR perdu sur la session), **ouverture avec Rocket League**, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données**, **rapport de lag** |
+| Avancé | parties casual comptées ou non dans la session, **objectif de session** (victoires ou MMR, carillon et son volume), **pause conseillée** (défaites d'affilée, MMR perdu sur la session), **ouverture avec Rocket League**, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données**, **rapport de lag** |
 
 **Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
 action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
@@ -119,6 +119,12 @@ ses exemples ressemblent à des km/h : une valeur au-delà de 250 est convertie 
 **Pause conseillée.** Après 3 défaites d'affilée, ou 40 MMR perdus sur la session (réglables, 0 = ignoré),
 un message discret apparaît sur l'écran de fin (après une défaite) et sur l'overlay de session. Il s'efface
 dès que la session repart.
+
+**Objectif de session.** Un nombre de victoires ou de MMR à gagner dans la session (Avancé, coupé par défaut).
+Une jauge le suit sur l'overlay de session et l'écran de fin ; quand il est atteint, l'app joue un petit carillon
+qu'elle produit elle-même (aucun son de Windows), avec son propre volume (25 % par défaut, bouton « Écouter »).
+Il ne sonne qu'une fois : ni au démarrage, ni quand tu changes l'objectif alors qu'il est déjà dépassé.
+« Nouvelle session » le remet à zéro.
 
 **Rapport de lag.** Pendant chaque partie, l'app mesure ce qui peut faire laguer, sans rien afficher :
 - *figeages du jeu* : l'API de stats se tait plus de 0,15 s alors qu'elle envoie `PacketSendRate` messages par
@@ -333,7 +339,8 @@ Python les lance si `node` est installé, sinon ce test est sauté.
 Cartes ajoutées le 2026-11-12, une par fichier dans `web/extras/` (calcul et dessin, test dans
 `tests/<nom>.test.js`) : forme récente (`forme.js`), cette semaine et la précédente (`semaine.js`), parties par
 rang (`rangs.js`), records (`records.js`), mois par mois (`mois.js`), après une série de défaites (`serie.js`),
-quand tu marques (`minutes.js`), matchs serrés ou larges (`ecarts.js`). Chacune s'inscrit par `rlExtra(dessin)`
+quand tu marques (`minutes.js`), matchs serrés ou larges (`ecarts.js`), avant / après une date de ton choix sur 7 j, 30 j ou tout l'historique
+(`avantapres.js`). Chacune s'inscrit par `rlExtra(dessin)`
 et se redessine avec la page. Pour en couper une sans Git : retirer sa ligne `<!-- Tn --><script …>` de
 `web/stats.html` ; le serveur local ne sert que des noms simples de `web/extras/`.
 

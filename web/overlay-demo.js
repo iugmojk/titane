@@ -12,7 +12,7 @@ var DEMO = (() => {
   const base = {
     account: { id: "epic:demo", name: "VtIrad" }, connected: true, mmr: 1103, mmr_source: "log", rank: C1,
     playlist: { id: 11, name: "2v2 classé", ranked: true }, streak: { type: "W", count: 3 },
-    session: { wins: 5, losses: 3, mmr_delta: 27, count: 8 },
+    session: { wins: 5, losses: 3, mmr_delta: 27, count: 8 }, goal: { kind: "mmr", target: 50, value: 27, done: false },
     remote: { enabled: true, error: null }, hotkeys: { players: "Tab", toggle: "F8" },
     ingame: { score: [2, 1], my_team: 0, playlist: { id: 11, name: "2v2 classé", ranked: true } },
     session_view: {
@@ -52,7 +52,7 @@ var DEMO = (() => {
       postgame: { result: "W", score_my: 2, score_opp: 0, overtime: false, playlist: base.playlist, mmr_before: 1117, mmr_after: 1126,
                   exact: true, delta: 9, rank_before: C1b, rank_after: rank("Champion I", "champion", 16, "III", 0.45, 21, 69, "Champion II"),
                   seconds_left: 25, me: { ...ME, goals: 1, saves: 1 }, fastest_goal: 87.3 }, visible: { postgame: true } },
-    "Promotion": { ...base, phase: "postgame", mmr: 1197,
+    "Promotion": { ...base, phase: "postgame", mmr: 1197, goal: { kind: "wins", target: 6, value: 6, done: true },
       postgame: { result: "W", score_my: 4, score_opp: 0, overtime: false, playlist: base.playlist, mmr_before: 1188, mmr_after: 1197,
                   exact: true, delta: 9, rank_before: rank("Champion I", "champion", 16, "IV", 0.94, 7, 7, "Champion II"),
                   rank_after: rank("Champion II", "champion", 17, "I", 0.02, 18, 118, "Champion III"), seconds_left: 25,

@@ -101,6 +101,10 @@ DEFAULTS: dict = {
     "postgame_seconds": 25,
     # Pause conseillée après N défaites d'affilée ou une chute de MMR sur la session (0 = critère ignoré)
     "tilt": {"enabled": True, "losses": 3, "mmr_drop": 40},
+    # Objectif de la session : MMR gagné dans le mode suivi (« mmr ») ou nombre de victoires (« wins »)
+    "session_goal": {"enabled": False, "kind": "mmr", "target": 50},
+    # Carillon discret de l'app quand l'objectif est atteint ; volume propre, en %
+    "chime": {"enabled": True, "volume": 25},
     # Actions : touche clavier (code VK Windows) et / ou bouton de manette, maintenir ou basculer
     "bindings": {
         "players": {"key": 0x09, "key_label": "Tab", "pad": {"button": 14}, "mode": "hold"},
