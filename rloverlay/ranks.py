@@ -200,3 +200,19 @@ def server_division(name: str | None) -> str | None:
         return None
     last = name.strip().split()[-1].upper() if name.strip() else ""
     return last if last in DIVISION_NAMES else None
+
+
+def find_rank_icons(*folders: Path) -> dict[str, Path]:
+    """Logos de rang fournis par l'utilisateur : <dossier>/0.png … 22.png (0 = non classé, 22 = SSL).
+    Cherchés dans %APPDATA%\\RLOverlay\\ranks puis dans <projet>\\ranks (exclu de git : images de Psyonix).
+    Sans eux, l'overlay dessine ses propres badges."""
+    folders[0].mkdir(parents=True, exist_ok=True)
+    icons: dict[str, Path] = {}
+    for tier in range(23):
+        for folder in folders:
+            f = next((folder / f"{tier}.{ext}" for ext in ("png", "webp", "svg", "jpg")
+                      if (folder / f"{tier}.{ext}").exists()), None)
+            if f is not None:
+                icons[str(tier)] = f
+                break
+    return icons
