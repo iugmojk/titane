@@ -32,12 +32,15 @@ Flux de données : trois threads producteurs → `Engine` → boucle Qt → page
 `runJavaScript("window.rlUpdate(...)")` uniquement s'il a changé. Un second timer à 1 s appelle
 `engine.tick()` (fin du postgame, relance différée du MMR distant).
 
-`web/overlay.html` (HTML/CSS/JS en un seul fichier, sans build) : `rlUpdate(state)` place chaque overlay
-(`applyLayout`), puis appelle `renderX` (style Carte), qui délègue à `renderXCompact` pour Compact et
-Minimal (Minimal ne diffère qu'en CSS, classe `st-minimal`). **Le dict
-de `Engine.view()` est le contrat Python ↔ JS** : en changer la forme impose de mettre à jour les fonctions
-de rendu *et* les données factices `DEMO` du même fichier (utilisées par `?demo` et par le bouton
-« Aperçu » des paramètres, qui envoie `{"demo": <nom>, "layout": …}`).
+`web/overlay.html` (+ `overlay.css`, `overlay.js`, `overlay-demo.js`, sans build) : `rlUpdate(state)` place
+chaque overlay (`applyLayout`), puis appelle `renderX` (style Carte), qui délègue à `renderXCompact` pour
+Compact et Minimal (Minimal ne diffère qu'en CSS, classe `st-minimal`). **Le dict de `Engine.view()` est le
+contrat Python ↔ JS** : en changer la forme impose de mettre à jour les fonctions de rendu *et* les données
+factices `DEMO` de `overlay-demo.js` (utilisées par `?demo` et par le bouton « Aperçu » des paramètres, qui
+envoie `{"demo": <nom>, "layout": …}`). `tests/test_view_contract.py` compare les clés des deux côtés ; une
+clé envoyée mais pas affichée va dans sa liste `PY_ONLY_OK`, avec la raison.
+Le panneau de stats : `web/stats.html` + `stats.css`, `stats.js`, `stats-sheets.js` (fiches), `stats-demo.js`
+(démo et démarrage), `statscore.js` (calculs testés par Node) et `extras/` (une carte par fichier).
 
 ### Points non évidents
 
