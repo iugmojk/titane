@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rloverlay import sysprobe
+from rloverlay import machineinfo, sysprobe, winprobe
 from rloverlay.sysprobe import _ping_stat, _stat, _top, summarize
 
 NETSH_FR = """
@@ -193,7 +193,7 @@ class TestSummarize(unittest.TestCase):
 
 class TestWifi(unittest.TestCase):
     def wifi(self, text, **kw):
-        with mock.patch.object(sysprobe.subprocess, "run", return_value=completed(text, **kw)) as run:
+        with mock.patch.object(winprobe.subprocess, "run", return_value=completed(text, **kw)) as run:
             out = sysprobe.wifi()
         return out, run
 
@@ -220,7 +220,7 @@ class TestWifi(unittest.TestCase):
             self.assertEqual(self.wifi(text)[0], {}, text)
 
     def test_undecodable_bytes_do_not_crash(self):
-        with mock.patch.object(sysprobe.subprocess, "run", return_value=mock.Mock(stdout=b"\xff\xfe\n Signal : 70%\n")):
+        with mock.patch.object(winprobe.subprocess, "run", return_value=mock.Mock(stdout=b"\xff\xfe\n Signal : 70%\n")):
             self.assertEqual(sysprobe.wifi(), {"signal": 70})
 
     def test_first_interface_wins(self):
@@ -229,13 +229,13 @@ class TestWifi(unittest.TestCase):
 
     def test_command_failure(self):
         for exc in (OSError("netsh introuvable"), subprocess.TimeoutExpired("netsh", 5), subprocess.SubprocessError()):
-            with mock.patch.object(sysprobe.subprocess, "run", side_effect=exc):
+            with mock.patch.object(winprobe.subprocess, "run", side_effect=exc):
                 self.assertEqual(sysprobe.wifi(), {}, repr(exc))
 
 
 class TestPowerPlan(unittest.TestCase):
     def plan(self, text):
-        with mock.patch.object(sysprobe.subprocess, "run", return_value=completed(text)) as run:
+        with mock.patch.object(machineinfo.subprocess, "run", return_value=completed(text)) as run:
             out = sysprobe._power_plan()
         self.assertEqual(run.call_args[0][0], ["powercfg", "/getactivescheme"])
         return out
@@ -251,7 +251,7 @@ class TestPowerPlan(unittest.TestCase):
         self.assertIsNone(self.plan(""))
 
     def test_command_failure(self):
-        with mock.patch.object(sysprobe.subprocess, "run", side_effect=OSError):
+        with mock.patch.object(machineinfo.subprocess, "run", side_effect=OSError):
             self.assertIsNone(sysprobe._power_plan())
 
 

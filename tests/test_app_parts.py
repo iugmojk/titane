@@ -31,7 +31,7 @@ class TestTray(unittest.TestCase):
         try:
             from PySide6.QtWidgets import QApplication
         except ImportError:
-            raise unittest.SkipTest("PySide6 absent")
+            raise unittest.SkipTest("PySide6 absent") from None
         cls.qapp = QApplication.instance() or QApplication([])
 
     def make(self, preview=False):
