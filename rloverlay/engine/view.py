@@ -64,10 +64,15 @@ class EngineView:
 
     def _tilt(self, session: dict, streak: dict) -> dict | None:
         """Pause conseillée : assez de défaites d'affilée, ou une chute de MMR sur la session."""
-        t = self.cfg.get("tilt") or {}
+        t = self.cfg.get("tilt")
+        if not isinstance(t, dict):
+            t = {}
         if not t.get("enabled", True):
             return None
-        losses, drop = int(t.get("losses", 3) or 0), int(t.get("mmr_drop", 40) or 0)
+        try:
+            losses, drop = int(t.get("losses", 3) or 0), int(t.get("mmr_drop", 40) or 0)
+        except (TypeError, ValueError, OverflowError):  # config.json modifié à la main : valeurs par défaut
+            losses, drop = 3, 40
         if losses and streak.get("type") == "L" and streak.get("count", 0) >= losses:
             return {"reason": "streak", "losses": streak["count"], "mmr_delta": session.get("mmr_delta")}
         d = session.get("mmr_delta")
@@ -77,8 +82,13 @@ class EngineView:
 
     def _goal(self, session: dict) -> dict | None:
         """Objectif de la session (Paramètres → Avancé) : progression et atteinte."""
-        g = self.cfg.get("session_goal") or {}
-        target = int(g.get("target") or 0)
+        g = self.cfg.get("session_goal")
+        if not isinstance(g, dict):
+            return None
+        try:
+            target = int(g.get("target") or 0)
+        except (TypeError, ValueError, OverflowError):  # config.json modifié à la main : objectif ignoré
+            return None
         if not g.get("enabled") or target <= 0:
             return None
         kind = "wins" if g.get("kind") == "wins" else "mmr"

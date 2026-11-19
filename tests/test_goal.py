@@ -42,6 +42,21 @@ class TestGoalInView(unittest.TestCase):
         self.cfg["session_goal"] = {"enabled": True, "kind": "wins", "target": 0}
         self.assertIsNone(self.e.view()["goal"])
 
+    def test_unreadable_target_disables_the_goal_instead_of_breaking_the_view(self):
+        # config.json modifié à la main : la vue entière (donc l'overlay) ne doit pas tomber
+        for bad in ("abc", [1], {"x": 1}, float("nan"), float("inf"), float("-inf"), -3):
+            self.cfg["session_goal"] = {"enabled": True, "kind": "wins", "target": bad}
+            self.assertIsNone(self.e.view()["goal"], bad)
+        self.cfg["session_goal"] = "oui"
+        self.assertIsNone(self.e.view()["goal"])
+        self.cfg["session_goal"] = {"enabled": True, "kind": "wins", "target": "7"}
+        self.assertEqual(self.e.view()["goal"]["target"], 7)
+
+    def test_unreadable_tilt_settings_do_not_break_the_view(self):
+        for bad in ({"losses": "abc"}, {"mmr_drop": [1]}, "oui", {"losses": float("inf")}):
+            self.cfg["tilt"] = bad
+            self.e.view()  # ne doit pas lever
+
     def test_wins_goal_counts_session_wins(self):
         self.cfg["session_goal"] = {"enabled": True, "kind": "wins", "target": 2}
         self.assertEqual(self.e.view()["goal"], {"kind": "wins", "target": 2, "value": 0, "done": False})
