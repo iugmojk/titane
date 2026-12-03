@@ -1,369 +1,380 @@
 # RLOverlay
 
-Overlay perso pour Rocket League : MMR, rang, victoires/défaites, série, MMR avant le prochain rang,
-écran de fin de partie, récap de session en freeplay, joueurs de la partie (avec leur MMR) sur une
-touche ou un bouton de manette, historique.
+A Windows overlay for Rocket League with MMR (matchmaking rating), rank, wins and losses, streaks,
+and MMR needed for the next rank. See your post-match results, review your session in free play,
+or show the current players and their MMR with a keyboard key or controller button. Match history
+is stored locally.
 
-Projet indépendant de Psyonix et d’Epic Games.
+RLOverlay is an independent project with no affiliation with Psyonix or Epic Games.
 
-## Sans risque pour l'anticheat
+## How RLOverlay reads game data
 
-- Données live : **API de stats officielle de Psyonix** (`127.0.0.1:49123`), activée dans
+- Live data comes from the **official Psyonix Stats API** (`127.0.0.1:49123`). Enable it in
   `Documents\My Games\Rocket League\TAGame\Config\TAStatsAPI.ini` (`PacketSendRate=30`, `Port=49123`).
-- MMR et compte : lecture seule de `Launch.log`. Les jetons de connexion du log ne sont jamais lus ni stockés.
-- Manette : lecture passive via winmm (la couche DirectInput qu'utilise aussi le jeu). Rien n'est envoyé à
-  la manette : basculer une DualSense en mode étendu casserait sa lecture par Rocket League.
-- L'overlay est une fenêtre Windows transparente posée au-dessus du jeu, sans aucune injection.
+- The app reads MMR and account information from `Launch.log`, skipping login tokens without storing them.
+- Controller input is read passively through winmm, the layer Rocket League also uses for DirectInput.
+  The app sends nothing to the controller. Switching a DualSense to extended mode would break input in Rocket League.
+- The overlay is a transparent Windows window above the game. It uses no code injection.
 
 ## Installation
 
-Il te faut **Windows**, **Rocket League** et **Python 3.13** avec le lanceur Windows `py`
-(vérifie avec `py -3.13 --version`). Active l’API de stats du jeu comme indiqué ci-dessus.
-Clone le dépôt avec Git ou télécharge le ZIP de la branche `main`.
+You need **Windows**, **Rocket League**, and **Python 3.13** with the Windows Python launcher (`py`).
+Check your Python installation with `py -3.13 --version` and enable the game's Stats API as described
+above. Clone the repository with Git or download the ZIP of the `main` branch.
 
 ```powershell
 git clone https://github.com/iugmojk/titane.git
 cd titane
 ```
 
-Au premier lancement, `run.bat` crée l’environnement Python local et installe les dépendances.
+On first launch, `run.bat` creates a local virtual environment and installs the dependencies.
 
-## Lancer
+## Getting started
 
-1. Rocket League en **Fenêtré sans bordure** (le plein écran exclusif cache les overlays).
-2. Double-clic sur `run.bat`. Le logo apparaît dans la zone de notification Windows.
-3. **Double-clic sur l'icône** (ou clic droit → Dashboard) pour ouvrir le dashboard.
-   `run.bat --settings` les ouvre directement.
-4. Clic droit sur l'icône → **Statistiques…** : tout l'historique local, par mode et par période
-   (courbe de MMR avec les seuils de rang, peak, jours joués façon GitHub, séries, habitudes,
-   joueurs les plus croisés, détail d'une journée). Le peak ne compte que les MMR réels ou saisis à
-   la main (marqués ≈), jamais une estimation de l'overlay. Le panneau croise aussi l'historique :
-   - **Face à tes adversaires** : écart entre le MMR moyen des adversaires et celui de ton équipe (toi
-     compris), puis ton taux de victoires et ta variation de MMR par tranche (±15, ±50). Parties classées dont
-     tous les coéquipiers et au moins un adversaire ont un MMR connu (serveur MMR ou Tracker). Rien dans l'overlay.
-   - **Au fil de la session** : taux de victoires selon le rang de la partie dans la session (parties espacées
-     de moins de 45 min), et la partie à partir de laquelle tes résultats baissent nettement, s'il y en a une.
-   - **Lag et résultats** : parties propres face aux parties perturbées (au moins 3 figeages ou un figeage
-     d'une demi-seconde, coupure, plus de 5 % de pings perdus ou 15 ms de gigue vers internet, ping de
-     matchmaking 30 ms au-dessus de l'habituel). Le filtre **Sans lag**, en haut, retire les parties perturbées
-     de toutes les stats ; elles sont marquées « LAG » dans les listes.
-   - **Tes coéquipiers** : bilan avec chaque coéquipier d'au moins 3 parties, écart avec ton taux habituel et
-     MMR gagné ou perdu ensemble.
-   - **Scénario des parties** : remontées et avances perdues, taux de victoires quand tu marques ou encaisses
-     le premier, quand tu es mené ou devant d'un ou deux buts. Seules comptent les parties dont tous les buts
-     sont connus (pas une partie rejointe en cours).
-   - **Seul ou en groupe** : bilan et MMR seul ou en groupe (lu dans `Launch.log` à chaque recherche, mesuré
-     depuis cette version), puis avec chaque partenaire de groupe quand le groupe forme toute ton équipe.
-   - **Quand tu joues le mieux** : taux de victoires par tranche horaire et par jour (après minuit, la soirée
-     compte pour la veille).
-   - **Par arène** : taux de victoires par arène, variantes (nuit, orage…) regroupées.
-   - **Musique** : avec ou sans musique, par artiste le plus écouté de la partie, par morceau. La musique est
-     relevée toutes les 5 s en partie : demandée à Luma (`GET /v1/now_playing`, qui lit les sessions média de
-     Windows, Spotify d'abord), ou, si Luma est fermé ou d'une version sans cette adresse, lue dans le titre de
-     la fenêtre Spotify (« Artiste - Titre »). Rien ne met en pause ni ne change de morceau. L'historique
-     d'écoute reste dans `history.db` (`match_music`) et n'entre pas dans l'export. Option : Avancé → Musique.
-   **Statistiques dans le navigateur** ouvre le même panneau sur `http://127.0.0.1:8791/`
-   (port réglable : `stats_port` dans la configuration), relu à chaque retour sur l'onglet.
-   Il n'écoute que ce PC : aucun autre appareil ni site ne peut le lire.
+The RLOverlay interface uses French labels, quoted below where they help you find a control.
 
-Pour ajouter **RLOverlay** au menu Démarrer :
-`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-start-menu.ps1`.
-Le raccourci ouvre les paramètres sans console. Le même logo est utilisé dans la
-barre des tâches pour la fenêtre des paramètres et dans la zone de notification
-quand l'overlay tourne en arrière-plan. Relancer le script après un déplacement du projet
-ou un changement de logo, depuis un PowerShell ordinaire qui accède à ton `%APPDATA%` habituel
-pour que le raccourci apparaisse dans ton menu Démarrer.
+1. Set Rocket League to **Borderless Windowed**. Exclusive fullscreen hides overlays.
+2. Double-click `run.bat`. The RLOverlay icon appears in the Windows notification area.
+3. **Double-click the tray icon** or right-click it and select **Dashboard**. You can also open the dashboard
+   with `run.bat --settings`.
+4. Right-click the tray icon and select **Statistiques…** for your local history by playlist and time
+   period. The panel includes an MMR chart with rank thresholds, peak MMR, a GitHub-style activity calendar,
+   streaks, play habits, players you encounter most often, and a daily breakdown. Peak MMR uses confirmed or
+   manually entered values (manual entries are marked ≈). It excludes overlay estimates.
+   - **Face à tes adversaires** compares your team's average MMR, including yours, with your opponents'
+     average MMR. It shows your win rate and MMR change by rating gap (±15, ±50). The panel counts ranked
+     matches with known MMR from the MMR server or Tracker for every teammate and at least one opponent.
+     This breakdown appears only in the statistics panel.
+   - **Au fil de la session** shows your win rate by match number and identifies where your results drop
+     noticeably, if they do. Matches less than 45 minutes apart count toward the same session.
+   - **Lag et résultats** compares lag-free matches with matches affected by at least three freezes, a
+     freeze lasting at least half a second, a disconnect, more than 5% internet packet loss or more than 15 ms
+     of internet jitter, or matchmaking ping 30 ms above normal. The **Sans lag** filter at the top removes
+     affected matches from the statistics. Match lists label them **LAG**.
+   - **Tes coéquipiers** shows your record, the difference from your usual win rate, and MMR gained or
+     lost together for each teammate you've played at least three matches with.
+   - **Scénario des parties** tracks comebacks, blown leads, and your win rate after scoring or conceding
+     first and while leading or trailing by one or two goals. It only uses matches with a complete goal record.
+   - **Seul ou en groupe** compares your record and MMR when solo or in a party, and gives a breakdown by
+     party member when the party makes up your whole team. The app reads party size from `Launch.log` at
+     each matchmaking search. Earlier matches may lack this data.
+   - **Quand tu joues le mieux** shows your win rate by time of day and day of the week. Sessions that go
+     past midnight count toward the preceding evening.
+   - **Par arène** groups arena variants such as night and storm when calculating win rates.
+   - **Musique** compares matches with and without music and breaks them down by track and the most-played
+     artist in each match. During matches, RLOverlay checks every five seconds. It queries Luma's
+     `GET /v1/now_playing` endpoint, which reads Windows media sessions and prioritizes Spotify. If Luma
+     is closed or lacks that endpoint, RLOverlay reads the Spotify window title (“Artist - Track”).
+     The app only observes playback. Listening history stays in `match_music` in `history.db` and is
+     excluded from exports. See **Avancé → Musique**.
 
-## Paramètres
+   **Statistiques dans le navigateur** opens the same panel at `http://127.0.0.1:8791/`. Set `stats_port`
+   in the configuration to change the port. The panel refreshes when you return to its browser tab.
+   The server listens on the local PC only.
 
-La fenêtre s'ouvre sur l'**Accueil**, le tableau de bord de l'app ; les autres pages sont rangées sous
-« Réglages ».
+Run this command to add **RLOverlay** to the Windows Start menu.
 
-| Page | Contenu |
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-start-menu.ps1
+```
+
+The shortcut opens settings without a console window. The same logo appears in the taskbar for the
+settings window and in the notification area while the overlay runs in the background. Run the script
+again after moving the project or changing the logo. Use a standard PowerShell session with access
+to your regular `%APPDATA%` so the shortcut appears in your Start menu.
+
+## Settings
+
+The window opens to **Accueil**, the dashboard. The remaining pages appear under **Réglages**.
+
+| Page | What you can do |
 |---|---|
-| Accueil | en direct : rang et MMR du mode suivi (logo, division, MMR avant la division et le rang suivants), état de la partie, victoires, défaites, progression MMR et série de la session, dernières parties ; **actions rapides** sans enregistrement : masquer les overlays, toujours afficher, **Carte de session**, **Nouvelle session** |
-| Affichage | un **style unique** pour tous les overlays, choisi sur des tuiles avec miniature (l'aperçu s'affiche à chaque choix) ; puis un onglet par overlay : affiché ou non, position sur une **grille 3 × 3** qui figure l'écran + décalage X/Y, taille et **opacité** au curseur, « Valeurs par défaut », bouton « Aperçu » qui suit les réglages en direct |
-| Raccourcis | pour chaque action : une touche clavier et / ou un bouton de manette (pavé tactile compris), mode « Maintenir » ou « Appuyer pour basculer » |
-| Rangs des joueurs | serveur MMR externe : activation, adresse, clé API, bouton « Tester la connexion » |
-| Avancé | parties casual comptées ou non dans la session, **objectif de session** (victoires ou MMR, carillon et son volume), **pause conseillée** (défaites d'affilée, MMR perdu sur la session), **ouverture avec Rocket League**, affichage seulement quand le jeu est au premier plan, écran, taille générale, chemin de Launch.log, port de l'API, flash de l'éclairage du PC quand ton équipe marque (Luma), **export de toutes les données**, **rapport de lag** |
+| Accueil | See your live rank and MMR for the tracked playlist, rank icon, division, MMR needed for the next division and rank, match status, session wins, losses, MMR progress and streak, and recent matches. Quick actions hide the overlays, keep them visible, create a **Carte de session**, or start a **Nouvelle session** without saving settings. |
+| Affichage | Pick one style for every overlay using thumbnails and a live preview. Each overlay has its own tab with visibility, a **3 × 3** screen-position grid with X/Y offsets, size and opacity sliders, **Valeurs par défaut** to reset, and **Aperçu** to preview. |
+| Raccourcis | Assign a keyboard key, controller button, or both to each action. The touchpad works as a controller button. Use **Maintenir** to hold or **Appuyer pour basculer** to toggle. |
+| Rangs des joueurs | Enable the external MMR server, set its URL and API key, and select **Tester la connexion** to test it. |
+| Avancé | Choose whether casual matches count toward the session. Set a session goal (wins or MMR gained, chime, and volume), break reminders (consecutive losses or session MMR loss), automatic startup with Rocket League, foreground-only visibility, monitor, overall size, `Launch.log` path, Stats API port, and Luma lighting when your team scores. This page also provides data export and lag reports. |
 
-**Flash Luma.** À chaque but, RLOverlay signale à Luma (Bismuth, API locale `127.0.0.1:43129`,
-action `game_event`) l'équipe qui marque et sa couleur si le jeu la donne. Luma choisit l'effet :
-quand c'est ton équipe, ventilateurs et GPU prennent sa couleur 2 secondes, puis la scène reprend.
-L'envoi part en arrière-plan ; Luma fermé ou sans scène ne gêne rien. Rien n'est envoyé au jeu.
+**Luma lighting.** For every goal, RLOverlay sends Luma (Bismuth) the scoring team and its color when
+available. It uses the local API at `127.0.0.1:43129` with the `game_event` action. Luma chooses the
+effect. When your team scores, the fans and GPU display its color for two seconds before the scene
+resumes. The request runs in the background. The overlay still works when Luma is closed or has no
+active scene. The request goes only to Luma.
 
-**Export pour une IA.** Avancé → « Exporter toutes les données… » écrit un seul fichier JSON : résumé par mode,
-chaque partie (score, durée, MMR avant / après, rang, tes stats, pseudos et stats des autres joueurs, buts avec leur
-vitesse), l'historique du MMR et les pings, avec des notes qui expliquent chaque champ. Ni réglages, ni clés API,
-ni identifiants de plateforme des autres joueurs.
+**Export data for AI analysis.** **Avancé → Exporter toutes les données…** writes a single JSON file.
+It contains a playlist summary, each match's score, duration, MMR before and after the match, rank, your stats,
+other players' display names and stats, goals and their speed, MMR history, pings, and notes explaining
+each field. The export excludes settings, API keys, and other players' platform IDs.
 
-**Tes stats de match.** L'écran de fin affiche tes buts, passes, arrêts, tirs, démolitions et ton score, plus
-ton but le plus rapide (le bandeau compact résume en G/A, buts + passes, et arrêts). Le panneau de statistiques en tire des moyennes par partie (en victoire et en défaite),
-le taux de tirs transformés et ton record de vitesse.
-Chaque partie garde aussi, pour chaque joueur, ses **touches de balle**, ses **démolitions subies** et sa **frappe
-la plus forte** (vitesse de la balle juste après sa touche, `BallHit` ; un 50/50 et les ralentis ne comptent pas).
-Le panneau en tire tes moyennes, ta part des touches de ton équipe et ton record de frappe ; les feuilles de match
-les montrent pour tous. Le boost et la vitesse des voitures ne sont pas mesurés : l'API de Psyonix ne les envoie
-qu'en mode spectateur.
+**Match stats.** The post-match screen shows your goals, assists, saves, shots, demolitions, score, and
+fastest goal. The compact banner summarizes goals and assists as G/A and shows saves. The statistics
+panel calculates per-match averages in wins and losses, shot conversion, and your fastest goal.
+Each match also stores every player's **ball touches**, **demolitions taken**, and **hardest hit**
+(the ball speed immediately after a `BallHit` event, excluding 50/50s and replays). The panel shows
+your averages, your share of team touches, and your hardest hit. Match sheets show those metrics for
+all players. The Psyonix API only exposes boost and car speed in spectator mode, so these metrics
+are unavailable here.
 
-**Ouverture avec Rocket League.** Avancé → « Ouvrir RLOverlay quand Rocket League démarre » inscrit un petit
-veilleur au démarrage de Windows (clé `Run` de l'utilisateur, valeur `RLOverlay`, `scripts\watch-game.pyw`).
-Il lit la liste des processus toutes les 5 secondes, comme le Gestionnaire des tâches, sans ouvrir aucun
-processus, et lance l'app quand le jeu démarre si elle ne tourne pas déjà. Il ne la ferme jamais ; si tu la
-quittes pendant une partie, elle revient au prochain lancement du jeu. Décocher retire la clé et arrête le
-veilleur. Comme pour le menu Démarrer, active-le depuis l'app lancée par `run.bat`.
-À chaque lancement du jeu, il peut aussi décharger les modèles de LM Studio (`lms unload --all`, seulement si
-LM Studio tourne ; l'appli reste ouverte), qui sinon gardent jusqu'à 10 Go de mémoire vidéo pendant les parties.
+**Launch with Rocket League.** Enable **Avancé → Démarrage → Ouvrir RLOverlay quand Rocket League
+démarre** to start a small watcher at Windows login (value `RLOverlay` in the current user's `Run`
+registry key, running `scripts\watch-game.pyw`). It checks the process list every five seconds,
+like Task Manager, without opening processes. If Rocket League starts and RLOverlay is closed, it opens
+the overlay. The watcher leaves RLOverlay running when the game closes. If you quit the overlay during
+a match, the watcher opens it on the next launch of the game. Clearing the checkbox removes the registry
+value and stops the watcher. Enable this from the app launched with `run.bat` to use your regular Windows
+profile. The watcher can also run `lms unload --all` when the game starts and LM Studio is running,
+freeing up to 10 GB of video memory while leaving LM Studio open.
 
-**Mode jeu.** Le veilleur pilote aussi les autres projets le temps d'une partie (`rloverlay/gamemode.py`), si
-c'est coché dans Paramètres → Démarrage : l'upscale manga de Yoru se met en pause et rend la mémoire vidéo
-(`POST 127.0.0.1:8766/v1/gaming`), et Luma passe sur le profil choisi (`POST 127.0.0.1:43129/v1/actions`).
-À la fermeture du jeu, Yoru reprend et Luma revient au profil d'avant, sauf si tu en as changé entre-temps
-(profil d'avant noté dans `%APPDATA%\RLOverlay\with_game_state.json`). Yoru ou Luma fermés ne gênent rien ;
-une pause de Yoru oubliée expire seule au bout de 6 h. Hafnium affiche « Mode jeu » sur son accueil.
+**Game mode.** The watcher can coordinate other apps while the game is running (`rloverlay/gamemode.py`).
+Enable it under **Avancé → Démarrage**. Yoru pauses its manga upscaling and frees video memory
+(`POST 127.0.0.1:8766/v1/gaming`), and Luma switches to the selected profile
+(`POST 127.0.0.1:43129/v1/actions`). When you close the game, Yoru resumes and Luma restores its
+previous profile unless you changed it in the meantime. RLOverlay records the previous profile in
+`%APPDATA%\RLOverlay\with_game_state.json`. The watcher works even if Yoru or Luma is closed.
+If Yoru stays paused, the pause times out after six hours. Hafnium shows **Mode jeu** on its home page.
 
-**Carte de session.** Accueil → « Carte de session », ou clic droit sur l'icône → « Carte de session (image) » :
-une image 1200 × 630 de la session (bilan, MMR et rang, courbe, buts, passes, arrêts, tirs, but le plus rapide,
-frappe la plus forte), copiée dans le presse-papiers pour la coller dans Discord et enregistrée dans
-Téléchargements. Seul ton pseudo y figure.
+**Session card.** Select **Accueil → Carte de session** or right-click the tray icon and select
+**Carte de session (image)**. RLOverlay creates a 1200 × 630 image with your record, MMR and rank,
+MMR chart, goals, assists, saves, shots, fastest goal, and hardest hit. It copies the image to the
+clipboard for sharing and saves it in Downloads. The card shows only your own display name.
 
-**Vitesse du but.** À chaque but, sa vitesse s'affiche 6 secondes dans l'overlay en partie, en or quand tu bats
-ton record (parties en ligne enregistrées, tous modes). La doc Psyonix annonce `GoalSpeed` en unités Unreal/s,
-ses exemples ressemblent à des km/h : une valeur au-delà de 250 est convertie (1 uu = 1 cm).
+**Goal speed.** When a goal is scored, the in-game overlay shows its speed for six seconds. It uses gold
+when you beat your record across recorded online matches in any playlist. The Psyonix docs describe
+`GoalSpeed` in Unreal units per second, but the examples look like km/h. The app treats values over
+250 as Unreal units per second and converts them using 1 uu = 1 cm.
 
-**Pause conseillée.** Après 3 défaites d'affilée, ou 40 MMR perdus sur la session (réglables, 0 = ignoré),
-un message discret apparaît sur l'écran de fin (après une défaite) et sur l'overlay de session. Il s'efface
-dès que la session repart.
+**Break reminder.** After three losses in a row or a loss of 40 MMR in the session, a subtle reminder
+appears on the post-match screen after a loss and on the session overlay. Both thresholds are configurable
+and zero disables the corresponding threshold. The reminder clears when your results recover.
 
-**Objectif de session.** Un nombre de victoires ou de MMR à gagner dans la session (Avancé, coupé par défaut).
-Une jauge le suit sur l'overlay de session et l'écran de fin ; quand il est atteint, l'app joue un petit carillon
-qu'elle produit elle-même (aucun son de Windows), avec son propre volume (25 % par défaut, bouton « Écouter »).
-Il ne sonne qu'une fois : ni au démarrage, ni quand tu changes l'objectif alors qu'il est déjà dépassé.
-« Nouvelle session » le remet à zéro.
+**Session goal.** Set a target for wins or MMR gained in **Avancé**. It is off by default. A progress bar
+appears on the session overlay and post-match screen. When you reach the goal, the app generates a short
+chime with its own volume control (25% by default) and an **Écouter** preview button. It sounds once
+and skips startup and changes to goals you've already reached. **Nouvelle session** resets progress.
 
-**Rapport de lag.** Pendant chaque partie, l'app mesure ce qui peut faire laguer, sans rien afficher :
-- *figeages du jeu* : l'API de stats se tait plus de 0,15 s alors qu'elle envoie `PacketSendRate` messages par
-  seconde depuis la boucle du jeu (les messages arrivés groupés, donc en retard côté app, les buts, ralentis et
-  pauses ne comptent pas) ;
-- *charge du PC*, une fois par seconde : CPU, part de Rocket League, GPU, RAM, processus les plus actifs. Les
-  temps CPU viennent de l'instantané système de Windows : aucun processus n'est ouvert, le jeu non plus ;
-- *réseau* : débit et erreurs de la carte, signal Wi-Fi, un ping par seconde vers ta box et vers `1.1.1.1`
-  (pertes, gigue), le ping que le jeu écrit dans `Launch.log` avant chaque recherche, et les coupures avec le
-  serveur de partie.
+**Lag report.** During each match, the app records potential causes of lag in the background.
 
-**Tout est gardé, sans limite de durée** dans `history.db` : le bilan de chaque partie (`match_health`), les
-mesures brutes de chaque seconde et chaque figeage (`match_samples`, JSON compressé, une dizaine de Ko par
-partie), et la config du PC et du jeu à chaque changement (`machine_snapshots`, relevée au lancement de l'app
-puis toutes les 15 minutes : pilote, Windows, plan d'alimentation, réglages graphiques…). Rien n'est effacé.
+- *Game freezes* are gaps of more than 0.15 seconds in the stats stream. The game loop sends
+  `PacketSendRate` messages per second. RLOverlay excludes messages arriving late in a batch as well as
+  goals, replays, and pauses.
+- *PC load* is sampled once a second and covers CPU, Rocket League's CPU share, GPU, RAM, and the most active
+  processes. CPU times come from a Windows system snapshot taken without opening any process.
+- *Network measurements* include adapter throughput and errors, Wi-Fi signal, one ping per second to
+  your router and `1.1.1.1` (for loss and jitter), matchmaking ping from `Launch.log`, and match-server disconnects.
 
-Avancé → « Rapport de lag… » écrit un fichier Markdown à donner à une IA : une consigne qui lui demande
-diagnostic, corrections et angles morts, la config du PC et du jeu (Windows, CPU, GPU et pilote, plan
-d'alimentation, mode Jeu, Game Bar, carte réseau, réglages graphiques), le bilan de **tout l'historique**,
-son **évolution semaine par semaine** (figeages, CPU, ping et pertes, coupures, défaites), les **changements de
-configuration** datés, puis le détail des 50 dernières parties et les figeages les plus longs avec la charge du
-PC à ce moment. Avancé → « Mesures brutes du lag… » exporte en JSON tout ce qui a été mesuré, seconde par
-seconde, pour un diagnostic plus poussé. Ni pseudo, ni identifiant, ni adresse. Sans ouvrir l'app (base lue en
-lecture seule, dans Téléchargements par défaut) : `.venv\Scripts\python -m rloverlay --report [chemin]` ou
-`--lag-data [chemin]`.
-Le jeu n'expose ni ses images par seconde ni son ping en partie : pour ceux-là, Paramètres du jeu → Interface
-→ graphiques de performance.
+`history.db` stores the match summary (`match_health`), per-second samples and each freeze
+(`match_samples`, about 10 KB of compressed JSON per match), and PC and game configuration changes
+(`machine_snapshots`). The app checks Windows, driver, power plan, graphics settings, and other configuration
+on startup and every 15 minutes. These records have no expiration date.
 
-**Promotion.** Un changement de rang ou de division en fin de partie est animé une fois : éclat à la couleur
-du nouveau rang et logo qui arrive en tournant (plus sobre pour une rétrogradation). Les animations sont
-coupées si Windows demande de réduire les animations.
+**Avancé → Rapport de lag…** writes a Markdown file for AI analysis. It includes a prompt asking for a
+diagnosis, fixes, and blind spots. The report lists your PC and game configuration (Windows, CPU, GPU and
+driver, power plan, Game Mode, Game Bar, network adapter, and graphics settings), a **full-history
+summary**, **week-by-week trends** (freezes, CPU, ping and loss, disconnects, and losses), dated
+**configuration changes**, and details of the last 50 matches and the longest freezes with PC load
+at the time. **Avancé → Mesures brutes du lag…** exports the raw per-second measurements as JSON.
+Both exports omit display names, identifiers, and addresses. To run either export without opening
+the app, use `.venv\Scripts\python -m rloverlay --report [path]` or pass `--lag-data [path]` instead.
+These commands open the database read-only and default to Downloads. For in-match frame rate and ping,
+use Rocket League's performance graphs under **Settings → Interface**.
 
-**Nouvelle session** agit immédiatement et repart à 0 victoire / 0 défaite, sans effacer les parties
-enregistrées, les joueurs croisés ni tes rangs. La série, les dernières parties et la courbe de session
-repartent aussi de zéro. Une partie en cours continue normalement et son résultat compte dans la
-nouvelle session. La même action est accessible par clic droit sur l'icône de l'app
-(« Réinitialiser les stats de session »). Les changements de réglages sont signalés comme non enregistrés et s'appliquent avec « Enregistrer » (Ctrl+S) ;
-« Annuler les modifications » revient aux réglages enregistrés. Fermer la fenêtre avec des changements en
-attente propose de les enregistrer. L'état de la connexion au jeu s'affiche sous le menu.
+**Rank and division changes.** At the end of a match, promotions and demotions animate once. A promotion
+uses a flash in the new rank color and a spinning rank icon. Demotions use a subtler effect. RLOverlay
+skips these animations when Windows requests reduced motion.
+
+**Nouvelle session** immediately resets session wins, losses, streak, recent matches, and the session
+chart. Recorded matches, player encounters, and ranks stay in your history. A match already in progress
+continues and counts toward the new session. The tray menu offers the same action under
+**Réinitialiser les stats de session**. Changes to settings are marked as unsaved until you select
+**Enregistrer** (Ctrl+S). **Annuler les modifications** reloads your saved settings. The app prompts you
+to save if you close the window with pending changes. Game connection status appears below the menu.
 
 ### Styles
 
-Quatre présentations **Studio**, inspirées des [aperçus de RL Overlay Studio](https://github.com/Lukiseven/-RL-Overlay-Studio-Best-MMR-WIN-LOSES-STREAK-Overlay-Rocket-League#02--streaming-overlays),
-sont disponibles : **bandeau** à quatre compteurs, **horizontal** sur deux colonnes,
-**vertical** en capsules empilées et **tour** avec grand logo de rang et anneau de progression
-dans la division. Elles habillent aussi les joueurs, la fin de partie et le récap de session.
-Ces présentations utilisent les données de Titane ; elles n'ajoutent pas de classement mondial.
-L'aperçu sans jeu accepte par exemple `?demo&icons&style=studio-tower`.
+Four **Studio** layouts are inspired by the [RL Overlay Studio previews](https://github.com/Lukiseven/-RL-Overlay-Studio-Best-MMR-WIN-LOSES-STREAK-Overlay-Rocket-League#02--streaming-overlays).
+They include a four-counter banner, a two-column horizontal layout, a vertical stack of pills, and a tower
+with a large rank icon and division progress ring. They also cover the players, post-match, and session
+overlays. These layouts use Titane's data and have no global leaderboard.
+To preview one without the game, try `?demo&icons&style=studio-tower`.
 
-Le style s'applique à tous les overlays à la fois (`overlay_style` dans la config ; depuis la config v5,
-qui reprend le style le plus utilisé des anciens réglages par overlay).
+The chosen style applies to all overlays (`overlay_style` in the configuration). Configuration version 5
+migrates older settings by selecting the style most often used across the individual overlays.
 
-- **Compact** (par défaut) : une ligne, fond discret. Exemple en partie : `1 103 · Champion I · II | div +24 · Champ II +92 | 5V 3D 🔥3V +27`.
-- **Minimal** : même contenu, sans fond, texte avec ombre portée (façon HUD esport).
-- **Carte** : panneau détaillé (courbe de MMR, liste des parties, etc.).
+- **Compact** (default) puts everything on one line over a subtle background. In a match, it can look like this.
+  `1 103 · Champion I · II | div +24 · Champ II +92 | 5V 3D 🔥3V +27`.
+- **Minimal** shows the same information with no background and a drop shadow like an esports HUD.
+- **Carte** is a detailed panel with an MMR chart, match list, and more.
 
-Habillages du même contenu sur une ligne :
+Other single-line styles include the following.
 
-- **Esport** : bandeau incliné façon broadcast, liseré à la couleur du rang. Variantes :
-  - **Esport équipe** : bandeau teinté de la couleur de ton camp (bleu ou orange).
-  - **Esport rang** : bandeau plein à la couleur de ton rang, liseré blanc.
-  - **Esport clair** : bandeau blanc, texte sombre.
-  - **Esport duo** : le chiffre clé (MMR, verdict, MMR des joueurs) dans un bloc incliné coloré.
-  - **Esport néon** : bandeau sombre, lignes haute et basse et chiffres lumineux à la couleur du rang.
-  - **Esport or** : noir et or, façon finale.
-  - **Esport carbone** : fibre de carbone tissée, liseré du rang.
-  - **Esport vitesse** : traits de vitesse à la couleur du rang, lueur en bout de bandeau.
-  - **Esport rétro** : coucher de soleil synthwave, liseré jaune.
-  - **Esport contour** : le bandeau incliné presque transparent, cerné d'un liseré blanc, barre du rang.
-- **Néon** : fond sombre, contour et chiffres lumineux à la couleur du rang.
-- **Clair** : verre blanc, texte sombre.
-- **Contour** : presque transparent, simple liseré blanc.
-- **Arcade** : rétro, police à chasse fixe, cadre pixel et lignes de balayage.
-- **Icône** : le strict minimum, logo de rang et MMR (en fin de partie : verdict et variation).
-- **Rang** : fond plein teinté à la couleur de ton rang, qui change à chaque promotion.
-- **Équipe** : liseré bleu ou orange selon ton camp dans la partie.
-- **Stream** : sans fond, gros chiffres cernés de noir, lisibles même sur une vidéo compressée.
-- **Ticker** : façon cotation boursière, chasse fixe, ▲ et ▼ devant les hausses et les baisses.
-- **Contraste élevé** : noir, blanc, jaune et rose, plus gros, symboles en plus des couleurs.
-- **Pastilles** : plus de panneau, chaque info dans sa propre capsule.
+- **Esport** uses a slanted broadcast banner with a rank-colored edge. It comes in several variants.
+  - **Esport équipe** tints the banner blue or orange to match your team.
+  - **Esport rang** fills the banner with your rank color and adds a white edge.
+  - **Esport clair** uses a white banner and dark text.
+  - **Esport duo** puts the main value (MMR, result, or player MMR) in a slanted colored block.
+  - **Esport néon** uses a dark banner with glowing top and bottom lines and numbers in your rank color.
+  - **Esport or** uses black and gold.
+  - **Esport carbone** uses woven carbon fiber and a rank-colored edge.
+  - **Esport vitesse** uses speed lines in your rank color and a glow at the end of the banner.
+  - **Esport rétro** uses a synthwave sunset and a yellow edge.
+  - **Esport contour** uses a nearly transparent slanted banner, white outline, and rank-colored bar.
+- **Néon** uses a dark background with a glowing outline and numbers in your rank color.
+- **Clair** uses white glass and dark text.
+- **Contour** is nearly transparent with a simple white outline.
+- **Arcade** uses a retro monospace font, pixel border, and scanlines.
+- **Icône** shows only your rank icon and MMR, or the result and MMR change after a match.
+- **Rang** fills the background with your current rank color.
+- **Équipe** uses a blue or orange edge to match your team.
+- **Stream** uses large numbers with black outlines and no background to stay readable on compressed video.
+- **Ticker** uses a monospace trading ticker style with ▲ and ▼ for gains and losses.
+- **Contraste élevé** uses black, white, yellow, and pink with larger text and symbols alongside the colors.
+- **Pastilles** gives each piece of information its own pill.
 
-Et trois variantes de la carte détaillée : **Carte néon**, **Carte claire** et **Carte esport**.
+The detailed panel also comes in **Carte néon**, **Carte claire**, and **Carte esport**.
 
-Un style inconnu (config éditée à la main) retombe sur Compact. Pour les comparer sans le jeu :
-`overlay.html?demo&icons&scene=Galerie`, puis le sélecteur de style de la barre de démo.
+An unrecognized style in a manually edited configuration falls back to Compact. To compare styles
+without the game, open `overlay.html?demo&icons&scene=Galerie` and use the style selector in the demo toolbar.
 
-Par défaut, tout est rangé là où le HUD de Rocket League laisse de la place : en partie en bas à gauche,
-fin de partie en bandeau sous le tableau des scores, joueurs à droite, session à gauche.
+The defaults use space left open by the Rocket League HUD. The in-game overlay is in the lower left,
+the post-match banner sits below the scoreboard, the player list is on the right, and the session
+summary is on the left.
 
-Par défaut : `Tab` **ou le pavé tactile** maintenus montrent les joueurs, comme le tableau des scores
-du jeu ; `F8` masque tout. Le pavé tactile est un bouton comme les autres : il peut être associé à
-n'importe quelle action dans Paramètres → Raccourcis.
+By default, hold `Tab` **or the controller touchpad** to see the player list alongside the scoreboard.
+`F8` hides all overlays. You can assign the touchpad to any action under **Raccourcis**.
 
-## MMR des autres joueurs
+## Other players' MMR
 
-La récupération du MMR des autres joueurs est optionnelle. Si tu as accès à un serveur compatible,
-saisis son **adresse HTTPS** et sa **clé API** dans Paramètres → MMR des joueurs, puis clique sur
-« Tester la connexion ». L’adresse doit être celle du serveur final. Tu peux aussi renseigner ces
-champs dans `local.json` à la racine du projet, un fichier ignoré par Git.
+Fetching other players' MMR is optional. If you have access to a compatible server, enter its final
+**HTTPS URL** and **API key** (`X-API-Key`) under **Rangs des joueurs** and select **Tester la connexion**.
+You can also put these settings in `local.json` at the project root. Git ignores this file.
 
 ```json
-{ "remote_mmr": { "enabled": true, "url": "https://mmr.example.org", "api_key": "ta-cle-api" } }
+{ "remote_mmr": { "enabled": true, "url": "https://mmr.example.org", "api_key": "your-api-key" } }
 ```
 
-Au lancement, l’app reprend ces paramètres si sa configuration ne contient pas déjà de clé API.
+At startup, the app picks up these values if its configuration has no API key yet.
 
-Format réel (vérifié le 2026-10-11) : `GET /players?ids=epic:…,steam:…` →
+Response format verified on 2026-10-11. `GET /players?ids=epic:…,steam:…` returns
 `data.players[] = {player: {platform, platformUserId}, ranks: [{playlistId, tier, division, mmr, played}]}`.
-Le rang et la division affichés pour les autres joueurs sont ceux du serveur ; un mode `played: false`
-(« Unranked, 100 MMR ») est traité comme sans MMR.
-Pour tous les joueurs du tableau (toi, tes coéquipiers et les adversaires), le rang, la division et
-le MMR affichés sont toujours ceux du **ranked 2v2**,
-même dans un autre mode ou une partie privée. Si le 2v2 est indisponible, ils restent inconnus.
-Ton MMR en partie et les variations de fin de partie restent ceux du mode joué, séparés de ce tableau.
+For other players, the app displays the server's rank and division. It treats `played: false`
+(“Unranked, 100 MMR”) as missing MMR. The player list always shows **ranked 2v2** rank, division, and
+MMR for everyone, including you, even in a different playlist or a private match. If ranked 2v2 data
+is unavailable, these fields remain unknown. Your separate in-match MMR and post-match change still
+use the playlist you're playing.
 
-- L'app s'identifie comme `RLOverlay/<version>` et n'envoie **qu'une requête groupée** quand les joueurs
-  de la partie changent (au plus une toutes les 15 s, cache de 10 min par joueur). Si la requête groupée
-  échoue à cause d'un seul joueur invalide (`502 UPSTREAM_ERROR`), l'app interroge
-  `/player/{plateforme}/{id}` avec au maximum deux appels simultanés, en priorité pour les adversaires.
-  Chaque rang s'affiche dès réception, sans attendre les joueurs plus lents. Une clé refusée (401/403)
-  ou une limite serveur (429) arrête les nouvelles requêtes.
-- Les demandes identiques en attente sont regroupées. Pendant une partie, les profils encore manquants
-  sont retentés au maximum deux fois, à 30 secondes d'intervalle, sans redemander les profils reçus
-  ni ceux des joueurs partis. Une actualisation forcée de ton MMR n'affiche pas d'abord l'ancien cache.
-- Ton propre MMR est redemandé quelques secondes après chaque match. Les valeurs serveur concernent
-  uniquement les modes classés : elles ne remplacent jamais le MMR casual. Une correction de fin de
-  partie doit correspondre au résultat, rester dans une variation de 40 MMR et arriver avant la
-  partie suivante, dans la minute qui suit. Sinon l'estimation attend la prochaine recherche.
-- La première réponse réussie est enregistrée dans `%APPDATA%\RLOverlay\remote_sample.json`. Si le format
-  n'est pas reconnu, le test le signale et ce fichier sert à adapter l'analyse.
-- Serveur indisponible ou clé absente : l'overlay affiche ton historique avec ces joueurs à la place.
+- The app identifies itself as `RLOverlay/<version>`. When the players in the match change, it sends
+  one batch request at most every 15 seconds and caches results for 10 minutes per player. If one
+  invalid player causes a batch request to fail (`502 UPSTREAM_ERROR`), the app falls back to
+  `/player/{platform}/{id}` with up to two concurrent calls, prioritizing opponents. Each rank appears
+  as soon as it arrives. A rejected key (401/403) or server rate limit (429) stops new requests.
+- Identical pending requests are merged. During a match, the app retries missing profiles up to twice,
+  30 seconds apart. It skips profiles already received and players who have left. A forced refresh
+  of your own MMR skips the stale cached value.
+- The app requests your own MMR again a few seconds after each match. Server values apply only to ranked
+  playlists, leaving casual MMR to the game log. A post-match correction must match the outcome,
+  differ by at most 40 MMR, and arrive within one minute and before the next match. Otherwise the
+  estimate remains until the next matchmaking search.
+- The first successful response is written to `%APPDATA%\RLOverlay\remote_sample.json`. If the format
+  is unrecognized, the connection test flags it and the sample can help update the parser.
+- If the server is unavailable or no key is configured, the overlay shows your history with those players instead.
 
-### Source de secours : Tracker Network
+### Fallback source: Tracker Network
 
-Si le serveur principal ne répond pas, ou ne connaît pas un joueur, l'app interroge l'API publique de
-Tracker Network (`https://public-api.tracker.gg`, en-tête `TRN-Api-Key`), avec une clé validée pour
-Rocket League (accord du gérant). Clé à saisir dans Paramètres → Rangs des joueurs → « Source de
-secours », ou dans `local.json` (section `tracker`, ou `rlstats` pour l'ancien nom) :
+If the main server is unavailable or does not recognize a player, RLOverlay queries the public
+Tracker Network API (`https://public-api.tracker.gg`) with a `TRN-Api-Key` approved for Rocket League
+by the service operator. Enter it under **Rangs des joueurs → Source de secours : Tracker Network**,
+or in `local.json` under `tracker` (the previous name, `rlstats`, also works).
 
 ```json
 { "tracker": { "api_key": "…" } }
 ```
 
-- Tracker cherche par **pseudo** (Epic, PlayStation, Xbox) ou par SteamID64 ; l'ID Epic seul renvoie 404.
-  Le pseudo vient de l'API de stats du jeu. Les joueurs Switch ne sont pas cherchés.
-- Un appel par joueur (6 au plus par partie). Clé refusée ou limite atteinte (401/403/429) : arrêt immédiat.
-- Après un échec du serveur principal, Tracker est utilisé seul pendant 2 minutes (pas d'attente du délai
-  d'expiration à chaque partie), puis le principal est retenté automatiquement.
-- `api.tracker.gg` (API interne du site, protégée par Cloudflare) n'est jamais utilisé.
+- Tracker looks up Epic, PlayStation, and Xbox players by **display name** and Steam players by SteamID64.
+  A bare Epic ID returns 404. Display names come from the in-game Stats API. The app skips Switch players.
+- The app makes one call per player, up to six per match. A rejected key or a rate limit (401/403/429)
+  stops calls immediately.
+- If the main server fails, RLOverlay uses Tracker alone for two minutes to avoid waiting for a timeout
+  in every match. It then retries the main server automatically.
+- The app only uses the public Tracker API. It never uses the site's internal `api.tracker.gg` API.
 
-### Sobriété (pas de bannissement)
+### Caching and rate limits
 
-- **Mémoire locale** (3e source) : chaque MMR récupéré est gardé 6 h dans `history.db` ; un joueur recroisé
-  dans ce délai ne coûte aucune requête.
-- Joueur introuvable sur Tracker : pas redemandé pendant 6 h. Ton propre MMR n'est jamais demandé à
-  Tracker (le log du jeu le donne).
-- Budget par heure glissante : 120 appels au serveur principal, 40 à Tracker ; au-delà, l'app attend.
-- « Trop de requêtes » (429) ou clé refusée (401/403) : la source concernée est laissée tranquille 30 min.
+- Each retrieved MMR value is cached locally for six hours in `history.db`. If you meet a player again
+  within that period, the app reuses the cached result.
+- The app waits six hours before retrying Tracker for a player it could not find. It always gets your own
+  MMR from other sources, such as the game log.
+- The rolling hourly budget is 120 calls to the main server and 40 to Tracker. The app waits when the
+  budget is exhausted.
+- If a service rate-limits the app (429) or rejects a key (401/403), the app waits 30 minutes before trying it again.
 
-## Logos de rang officiels
+## Official rank icons
 
-Ils ne sont pas versionnés (images de Psyonix). L'app les cherche dans `%APPDATA%\RLOverlay\ranks\` puis
-dans `ranks\` à la racine du projet, nommés par numéro de tier :
+Psyonix's images are kept out of the repository. The app looks for files named by tier number in
+`%APPDATA%\RLOverlay\ranks\`, then in `ranks\` at the project root.
 
-`0` Non classé · `1-3` Bronze I-III · `4-6` Argent · `7-9` Or · `10-12` Platine · `13-15` Diamant ·
-`16-18` Champion · `19-21` Grand Champion · `22` Supersonic Legend (formats `.png`, `.webp`, `.svg`, `.jpg`).
+`0` Unranked · `1-3` Bronze I–III · `4-6` Silver · `7-9` Gold · `10-12` Platinum · `13-15` Diamond ·
+`16-18` Champion · `19-21` Grand Champion · `22` Supersonic Legend.
+Supported formats are `.png`, `.webp`, `.svg`, and `.jpg`.
 
-Un logo manquant est remplacé par le badge dessiné.
+The app draws a fallback badge whenever a rank icon is missing.
 
 ## Configuration
 
-`%APPDATA%\RLOverlay\config.json`, modifiée par la fenêtre de paramètres. Une config d'une version
-précédente est migrée automatiquement (choix conservés).
+The settings window writes `%APPDATA%\RLOverlay\config.json`. RLOverlay migrates configurations from
+previous versions automatically and preserves your choices.
 
-**Sauvegardes.** Chaque jour où l'app tourne, une copie de `history.db` part dans
-`%APPDATA%\RLOverlay\backups\history-AAAA-MM-JJ.db` ; les 7 dernières sont gardées, rien ne quitte le PC. Chaque
-copie est vérifiée avant d'être gardée : une copie abîmée ne remplace aucune ancienne, et l'échec se voit sur
-l'icône (infobulle et ligne du menu, sans notification). Pour restaurer : Paramètres → Avancé → **Restaurer une
-sauvegarde…**, puis quitter et relancer RLOverlay. L'historique remplacé reste dans
-`backups\history-avant-restauration-….db`, jamais effacé automatiquement.
+**Backups.** For each day the app runs, it copies `history.db` to
+`%APPDATA%\RLOverlay\backups\history-YYYY-MM-DD.db`. It keeps the seven most recent backups on the PC.
+Each copy is verified before it is kept. A failed copy leaves earlier backups intact and shows an error
+in the tray tooltip and menu without a notification. To restore a backup, select
+**Avancé → Restaurer une sauvegarde…**, then quit and reopen RLOverlay. The replaced history stays
+in `backups\history-avant-restauration-….db` until you remove it yourself.
 
-**Journal.** `%APPDATA%\RLOverlay\logs\rloverlay.log` (et `veilleur.log` pour l'ouverture avec le jeu), 1 Mo
-× 4 fichiers au plus : démarrage, sauvegardes, migrations, erreurs. Une erreur qui se répète n'est notée qu'une
-fois. Clic droit sur l'icône → **Ouvrir le journal**.
+**Logs.** `%APPDATA%\RLOverlay\logs\rloverlay.log` and the automatic launch watcher's `veilleur.log`
+record startup, backups, migrations, and errors. The logs keep up to four files of 1 MB each. Repeated
+errors are recorded once. Right-click the tray icon and select **Ouvrir le journal** to open the log.
 
-- **Seuils de rangs** : estimations communautaires 2026 pour le 2v2, ajustables dans
-  `%APPDATA%\RLOverlay\ranks.json` : `{"2v2": [min Bronze I, …, min SSL]}`.
+**Rank thresholds.** The default 2v2 thresholds are from 2026 community estimates. You can adjust them
+in `%APPDATA%\RLOverlay\ranks.json` using the format `{"2v2": [min Bronze I, …, min SSL]}`.
 
-## Bon à savoir
+## Good to know
 
-- Le MMR exact n'est écrit dans le log **qu'à la recherche suivante** : sans serveur MMR, l'écran de fin
-  affiche une estimation, corrigée automatiquement ensuite.
-- En groupe, le log donne le MMR du chef de groupe : il est ignoré dans ce cas.
-- Quitter le serveur ne prouve pas un forfait. L'app reconnaît aussi le vainqueur dans les mises à
-  jour et le podium, puis attend deux secondes les événements tardifs lors d'une sortie. Sans
-  résultat confirmé, elle n'ajoute ni défaite ni variation de MMR à cette partie.
-- Lance l'app directement avec `run.bat` pour utiliser ton profil Windows habituel.
+- The log records exact MMR **at the next matchmaking search**. Without an MMR server, the post-match
+  screen displays an estimate and corrects it automatically once the log updates.
+- When you are in a party, the app ignores the reported log MMR because it belongs to the party leader.
+- A disconnect alone does not count as a forfeit. The app looks for the winner in game updates and on
+  the podium, then waits two seconds for late events when you leave. Matches with an unconfirmed outcome
+  receive no loss or MMR change.
+- Launch RLOverlay directly with `run.bat` so it uses your regular Windows profile.
 
-## Développement
+## Development
 
-```
-.venv\Scripts\python -m unittest discover -s tests -t .   # toute la suite, une vingtaine de secondes
-.venv\Scripts\python -m pip install -r requirements-dev.txt   # une fois : ruff
+```powershell
+.venv\Scripts\python -m unittest discover -s tests -t .   # Full suite, about 20 seconds
+.venv\Scripts\python -m pip install -r requirements-dev.txt   # Install Ruff once
 .venv\Scripts\ruff check
-.venv\Scripts\python -m http.server 8790 --bind 127.0.0.1   # puis http://localhost:8790/web/overlay.html?demo&icons
+.venv\Scripts\python -m http.server 8790 --bind 127.0.0.1   # Then open http://localhost:8790/web/overlay.html?demo&icons
 ```
 
-Le panneau de statistiques a la même démo : `http://localhost:8790/web/stats.html?demo&icons`. Ses calculs
-(sans affichage) sont dans `web/statscore.js`, testés par `tests/statscore.test.js` avec Node.js : la suite
-Python les lance si `node` est installé, sinon ce test est sauté.
+The statistics panel has a demo too at `http://localhost:8790/web/stats.html?demo&icons`. Its calculations
+live in `web/statscore.js`, separate from rendering. Node.js runs `tests/statscore.test.js`. The Python
+suite runs that test if `node` is installed and skips it otherwise.
 
-Cartes ajoutées le 2026-11-12, une par fichier dans `web/extras/` (calcul et dessin, test dans
-`tests/<nom>.test.js`) : forme récente (`forme.js`), cette semaine et la précédente (`semaine.js`), parties par
-rang (`rangs.js`), records (`records.js`), mois par mois (`mois.js`), après une série de défaites (`serie.js`),
-quand tu marques (`minutes.js`), matchs serrés ou larges (`ecarts.js`), avant / après une date de ton choix sur 7 j, 30 j ou tout l'historique
-(`avantapres.js`). Chacune s'inscrit par `rlExtra(dessin)`
-et se redessine avec la page. Pour en couper une sans Git : retirer sa ligne `<!-- Tn --><script …>` de
-`web/stats.html` ; le serveur local ne sert que des noms simples de `web/extras/`.
+The cards added on 2026-11-12 each have a file in `web/extras/` for calculation and rendering, and a
+test in `tests/<name>.test.js`. They cover recent form (`forme.js`), this week versus last week
+(`semaine.js`), matches by rank (`rangs.js`), records (`records.js`), month-by-month results (`mois.js`),
+results after losing streaks (`serie.js`), when you score (`minutes.js`), close matches and blowouts
+(`ecarts.js`), and results before and after a selected date over seven days, 30 days, or the full history
+(`avantapres.js`). Each card registers with `rlExtra(draw)` and redraws with the page. To disable one
+without Git, remove its `<!-- Tn --><script …>` line from `web/stats.html`. The local server only serves
+simple filenames from `web/extras/`.
 
-Le moteur (`rloverlay/engine/`) est en trois parties : `core.py` (état partagé, log, serveur MMR, session),
-`match.py` (match en cours) et `view.py` (ce qu'affichent les overlays). La fenêtre des paramètres
-(`rloverlay/settings/`) : `window.py`, `home.py` (accueil), `pages.py` (réglages), `widgets.py` et `theme.py`.
-`web/common.js` et `web/common.css` (badges de rang, aides d'affichage) servent aux deux pages.
+The engine (`rloverlay/engine/`) consists of `core.py` (shared state, log, MMR server, session),
+`match.py` (current match), and `view.py` (data displayed by the overlays). The settings window
+(`rloverlay/settings/`) uses `window.py`, `home.py` (dashboard), `pages.py` (settings),
+`widgets.py`, and `theme.py`. Both web pages share `web/common.js` and `web/common.css` for
+rank badges and display helpers.
 
-## Licence
+## License
 
-RLOverlay est distribué sous [GNU GPL version 3](LICENSE) (GPL-3.0-only).
+RLOverlay is licensed under the [GNU General Public License, version 3](LICENSE) (GPL-3.0-only).

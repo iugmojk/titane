@@ -2,73 +2,85 @@
 
 See [AGENTS.md](AGENTS.md) for the repository instructions.
 
-## Commandes complémentaires
+## Additional commands
 
-- Un seul test : `.venv\Scripts\python -m unittest tests.test_core.TestEngine.test_full_match_flow`
-- Hors Windows / sans `.venv` (session cloud) : `python3 -m unittest tests.test_core` passe sans
-  dépendance. `tests.test_settings` aussi, sauf `TestSettingsWindow` qui exige PySide6 (le test force
-  `QT_QPA_PLATFORM=offscreen`).
-- Contrôle : `.venv\Scripts\ruff check` (`ruff.toml` : erreurs probables et lignes ≤ 120 colonnes ; installer
-  avec `pip install -r requirements-dev.txt`). Pas de formateur : suivre le style existant (commentaires,
-  docstrings, textes d'interface et messages de commit en français).
-- `RLOVERLAY_HOME=<dossier>` remplace `%APPDATA%\RLOverlay` (copie isolée pour tester sans toucher aux
-  vraies données).
+- Run a single test with `.venv\Scripts\python -m unittest tests.test_core.TestEngine.test_full_match_flow`.
+- Outside Windows or without a `.venv` (for example, in a cloud session), run
+  `python3 -m unittest tests.test_core` without extra dependencies. The same applies to
+  `tests.test_settings` except for `TestSettingsWindow`, which requires PySide6 and sets
+  `QT_QPA_PLATFORM=offscreen`.
+- Run `.venv\Scripts\ruff check`. The rules in `ruff.toml` cover likely errors and a 120-column
+  limit. Install Ruff with `pip install -r requirements-dev.txt`. The project has no formatter.
+  Follow the existing style, including French comments, docstrings, UI text, and commit messages.
+- Set `RLOVERLAY_HOME=<directory>` to override `%APPDATA%\RLOverlay` and test with isolated data.
 
 ## Architecture
 
-Flux de données : trois threads producteurs → `Engine` → boucle Qt → page web.
+Three producer threads feed `Engine`, then the Qt event loop sends the resulting state to the web page.
 
-- `statsapi.StatsApiClient` (TCP, JSON concaténés, reconnexion auto) → `Engine.on_stats_event` / `on_stats_status`.
-- `launchlog.LogTailer` (suit `Launch.log`, rejoue l'existant avec `replay=True`, détecte un nouveau
-  fichier) → `LogParser` → `Engine.on_log_event`. Le parseur est sans état global, testable ligne par ligne.
-- `remote_mmr.RemoteMmr` (file de requêtes, cache, intervalle minimum) → `Engine.on_remote_result`.
+- `statsapi.StatsApiClient` reads concatenated JSON over TCP, reconnects automatically, and calls
+  `Engine.on_stats_event` and `on_stats_status`.
+- `launchlog.LogTailer` follows `Launch.log`, replays existing lines with `replay=True`, and detects
+  new log files. It passes lines through `LogParser` to `Engine.on_log_event`. The parser has no
+  global state and can be tested one line at a time.
+- `remote_mmr.RemoteMmr` queues requests, caches results, enforces a minimum interval, and calls
+  `Engine.on_remote_result`.
 
-`engine.Engine` est le seul endroit qui combine les sources. Ses points d'entrée prennent `self.lock`
-(appelés depuis les threads) et marquent `dirty` ; il ne touche jamais à Qt. Machine d'état `phase` :
-`idle | match | postgame | freeplay`. `view()` produit le dict complet affiché.
+`engine.Engine` combines the sources. Calls from producer threads acquire `self.lock` and set
+`dirty`. The engine has no Qt dependency. Its `phase` state machine uses
+`idle | match | postgame | freeplay`. `view()` returns the complete dictionary for display.
 
-`app.App` : un `QTimer` à 80 ms (`_fast_tick`) lit manettes et touches (`BindingTracker`), recalcule
-`engine.view()` seulement si `dirty`, applique masquage / premier plan / aperçu, puis pousse le JSON via
-`runJavaScript("window.rlUpdate(...)")` uniquement s'il a changé. Un second timer à 1 s appelle
-`engine.tick()` (fin du postgame, relance différée du MMR distant).
+In `app.App`, an 80 ms `QTimer` (`_fast_tick`) reads controllers and keyboard shortcuts via
+`BindingTracker`, calls `engine.view()` if `dirty` is set, and applies visibility, foreground, and
+preview settings. It pushes state via `runJavaScript("window.rlUpdate(...)")` only when the JSON
+changes. A second timer calls `engine.tick()` every second to end the post-game phase and run
+delayed remote MMR requests.
 
-`web/overlay.html` (+ `overlay.css`, `overlay.js`, `overlay-demo.js`, sans build) : `rlUpdate(state)` place
-chaque overlay (`applyLayout`), puis appelle `renderX` (style Carte), qui délègue à `renderXCompact` pour
-Compact et Minimal (Minimal ne diffère qu'en CSS, classe `st-minimal`). **Le dict de `Engine.view()` est le
-contrat Python ↔ JS** : en changer la forme impose de mettre à jour les fonctions de rendu *et* les données
-factices `DEMO` de `overlay-demo.js` (utilisées par `?demo` et par le bouton « Aperçu » des paramètres, qui
-envoie `{"demo": <nom>, "layout": …}`). `tests/test_view_contract.py` compare les clés des deux côtés ; une
-clé envoyée mais pas affichée va dans sa liste `PY_ONLY_OK`, avec la raison.
-Le panneau de stats : `web/stats.html` + `stats.css`, `stats.js`, `stats-sheets.js` (fiches), `stats-demo.js`
-(démo et démarrage), `statscore.js` (calculs testés par Node) et `extras/` (une carte par fichier).
+The overlay (`web/overlay.html`, `overlay.css`, `overlay.js`, and `overlay-demo.js`) runs without
+a build step. `rlUpdate(state)` positions each overlay with `applyLayout`, then calls `renderX`
+for the “Carte” style. This delegates to `renderXCompact` for Compact and Minimal. Minimal uses
+the same markup with different CSS via `st-minimal`. **The dictionary returned by `Engine.view()`
+is the contract between Python and JavaScript.** When changing its shape, update the render
+functions and the `DEMO` fixture in `overlay-demo.js`. The `?demo` query parameter and the
+“Aperçu” settings button both use the fixture. The button sends `{"demo": <name>, "layout": …}`.
+`tests/test_view_contract.py` compares the keys on both sides. Add any key sent by Python and
+unused by the UI to `PY_ONLY_OK` with an explanation.
 
-### Points non évidents
+The statistics panel uses `web/stats.html`, `stats.css`, `stats.js`, `stats-sheets.js` (detail
+views), `stats-demo.js` (demo and initialization), `statscore.js` (calculations tested with
+Node.js), and `extras/` (one card per file).
 
-- **Mode de jeu d'une partie** : l'API de stats ne le donne pas. Il vient de la dernière recherche lue
-  dans le log (`Engine.queued`, valable `QUEUE_WINDOW_SEC`) et est consommé au début du match.
-- **MMR exact différé** : le log n'écrit le MMR qu'à la recherche suivante. À la fin d'un match, l'écran
-  affiche une estimation (`Store.typical_delta`), la partie va dans `_pending_exact`, puis
-  `_resolve_exact` (log) ou `_apply_remote_self` (serveur, redemandé `REMOTE_SELF_DELAY_SEC` après) corrige
-  la valeur en base et à l'écran.
-- En groupe (`party_size > 1`), le MMR du log est celui du chef : ignoré. `mu_to_mmr` : `mu × 20 + 100`.
-- **Identifiants joueurs** normalisés en `plateforme:id` (Epic en minuscules, `ps4/ps5 → psn`,
-  `xboxone → xbox`) par `launchlog.normalize_id` / `normalize_primary_id` et `remote_mmr._norm_id` ;
-  ils doivent rester identiques partout (historique, cache distant, comparaison avec le compte). Bots : `None`.
-- **Serveur MMR distant** : analyse volontairement tolérante (`parse_players_response` parcourt la
-  réponse). Format réel figé dans `tests/fixtures/rls_players_response.json` ; `skill` du bloc
-  `leaderboard` est un ID de mode, pas un MMR ; `played: false` = pas de MMR ; 502 groupé → repli joueur
-  par joueur ; 401/403 → arrêt.
-- **Config** : `config.DEFAULTS` fusionné en profondeur avec le fichier utilisateur, puis réécrit au
-  chargement. Changer la *structure* d'une clé existante → incrémenter `CONFIG_VERSION`, ajouter l'étape
-  dans `migrate()` et un test dans `tests/test_settings.py` (les choix de l'utilisateur doivent survivre).
-  La fenêtre de paramètres renvoie un dict complet à `App.apply_config`, qui modifie `cfg` **sur place**
-  (le moteur partage la même référence).
-- **Historique SQLite** (`history.db`, WAL, une connexion partagée entre threads sous `Store.lock`) :
-  `SCHEMA` crée la dernière forme des tables, `MIGRATIONS` (numérotées par `PRAGMA user_version`) met à jour
-  une base existante. Changer le schéma → modifier `SCHEMA`, ajouter une étape et un test dans
-  `tests/test_schema.py`. Une base plus récente que l'app n'est pas touchée.
-- **Erreurs avalées** (`except Exception` volontaires) : appeler `applog.swallowed("<endroit>")`, qui note la
-  première de chaque type dans `logs\rloverlay.log`. L'app tourne sous `pythonw` : `print` n'arrive nulle part.
-- **Spécifique Windows** : `winutil` (touches, fenêtre au premier plan) et `gamepad` (winmm, lecture
-  seule, ne jamais envoyer de rapport à la manette) sont protégés par `IS_WINDOWS` et renvoient des
-  valeurs neutres ailleurs ; c'est ce qui permet de tester le moteur sous Linux.
+### Implementation details
+
+- **Match playlist** comes from the most recent matchmaking search in the log because the
+  Stats API omits it. The engine consumes `Engine.queued` at the start of the match, within
+  `QUEUE_WINDOW_SEC` of the search.
+- **Exact MMR arrives later.** The log writes MMR at the next matchmaking search. The end screen
+  shows an estimate from `Store.typical_delta` and the engine puts the match in `_pending_exact`.
+  `_resolve_exact` uses the log or `_apply_remote_self` uses a server response requested
+  `REMOTE_SELF_DELAY_SEC` after the match to update the database and display.
+- In a party (`party_size > 1`), the engine ignores the log MMR because it belongs to the party
+  leader. `mu_to_mmr` computes `mu × 20 + 100`.
+- **Player IDs** use the format `platform:id` (lowercase Epic IDs, `ps4/ps5 → psn`, and
+  `xboxone → xbox`). `launchlog.normalize_id`, `normalize_primary_id`, and `remote_mmr._norm_id`
+  normalize IDs. Keep this format consistent across history, the remote cache, and account
+  matching. Bots use `None`.
+- **Remote MMR server**. `parse_players_response` walks the response and tolerates variations in
+  its structure. `tests/fixtures/rls_players_response.json` captures the real response format.
+  `skill` in the `leaderboard` block is a playlist ID. `played: false` means MMR is unavailable.
+  On a 502 for a batch request, fall back to individual requests. Stop on 401 or 403.
+- **Configuration**. On load, the app deep-merges `config.DEFAULTS` with the user file and
+  writes the merged configuration back. When changing the *structure* of an existing key,
+  increment `CONFIG_VERSION`, add a step to `migrate()`, and test it in `tests/test_settings.py`
+  to preserve users’ choices. The settings window returns a full dictionary to `App.apply_config`,
+  which updates `cfg` **in place** because the engine shares the same reference.
+- **SQLite history** uses `history.db` in WAL mode with one connection shared between threads
+  under `Store.lock`. `SCHEMA` creates tables in their latest form. `MIGRATIONS` upgrades existing
+  databases using `PRAGMA user_version`. For a schema change, update `SCHEMA`, add a migration,
+  and add a test to `tests/test_schema.py`. Leave databases from newer app versions untouched.
+- **Intentionally caught exceptions** (`except Exception`) call `applog.swallowed("<location>")`,
+  which logs the first exception of each type to `logs\rloverlay.log`. The app runs under `pythonw`,
+  so `print` has nowhere to write.
+- **Windows-specific modules**. `winutil` handles keys and the foreground window. `gamepad` uses
+  winmm for read-only access. Never send reports to the controller. Both modules use `IS_WINDOWS`
+  and return neutral values on other platforms so that the engine can be tested on Linux.
