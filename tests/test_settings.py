@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -174,6 +175,12 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class TestRemoteFetch(unittest.TestCase):
+    def setUp(self):
+        # Ce serveur de test reste sur la boucle locale et utilise des clés fictives.
+        patcher = patch("rloverlay.remote_mmr._require_https")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @classmethod
     def setUpClass(cls):
         cls.srv = HTTPServer(("127.0.0.1", 0), _Handler)
@@ -240,7 +247,8 @@ class TestRemoteRealShape(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{srv.server_address[1]}"
-            r = fetch_players({"url": url, "api_key": "cle"}, ["epic:abc", "psn:999"])
+            with patch("rloverlay.remote_mmr._require_https"):
+                r = fetch_players({"url": url, "api_key": "cle"}, ["epic:abc", "psn:999"])
             self.assertEqual(r["epic:abc"]["2v2"]["mmr"], 1012)
             self.assertEqual(r["epic:abc"]["1v1"]["mmr"], 768)
             self.assertEqual(r["epic:abc"]["3v3"]["mmr"], 794)
@@ -248,7 +256,7 @@ class TestRemoteRealShape(unittest.TestCase):
             self.assertTrue(_RealShapeHandler.calls[0].startswith("/players?ids="))
             # Sans clé : refus immédiat, pas de rafale de requêtes joueur par joueur
             _RealShapeHandler.calls.clear()
-            with self.assertRaises(RuntimeError):
+            with patch("rloverlay.remote_mmr._require_https"), self.assertRaises(RuntimeError):
                 fetch_players({"url": url}, ["epic:abc", "psn:999"])
             self.assertEqual(len(_RealShapeHandler.calls), 1)
         finally:

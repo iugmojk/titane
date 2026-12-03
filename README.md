@@ -4,6 +4,8 @@ Overlay perso pour Rocket League : MMR, rang, victoires/défaites, série, MMR a
 écran de fin de partie, récap de session en freeplay, joueurs de la partie (avec leur MMR) sur une
 touche ou un bouton de manette, historique.
 
+Projet indépendant de Psyonix et d’Epic Games.
+
 ## Sans risque pour l'anticheat
 
 - Données live : **API de stats officielle de Psyonix** (`127.0.0.1:49123`), activée dans
@@ -12,6 +14,19 @@ touche ou un bouton de manette, historique.
 - Manette : lecture passive via winmm (la couche DirectInput qu'utilise aussi le jeu). Rien n'est envoyé à
   la manette : basculer une DualSense en mode étendu casserait sa lecture par Rocket League.
 - L'overlay est une fenêtre Windows transparente posée au-dessus du jeu, sans aucune injection.
+
+## Installation
+
+Il te faut **Windows**, **Rocket League** et **Python 3.13** avec le lanceur Windows `py`
+(vérifie avec `py -3.13 --version`). Active l’API de stats du jeu comme indiqué ci-dessus.
+Clone le dépôt avec Git ou télécharge le ZIP de la branche `main`.
+
+```powershell
+git clone https://github.com/iugmojk/titane.git
+cd titane
+```
+
+Au premier lancement, `run.bat` crée l’environnement Python local et installe les dépendances.
 
 ## Lancer
 
@@ -220,16 +235,16 @@ n'importe quelle action dans Paramètres → Raccourcis.
 
 ## MMR des autres joueurs
 
-Il vient du serveur d'un ami (celui qu'utilise RL Overlay Studio), avec son accord. Le serveur exige une
-**clé API** (`X-API-Key`), à saisir dans Paramètres → MMR des joueurs (puis « Tester la connexion »),
-ou à déposer dans `local.json` à la racine du projet (exclu de git) :
+La récupération du MMR des autres joueurs est optionnelle. Si tu as accès à un serveur compatible,
+saisis son **adresse HTTPS** et sa **clé API** dans Paramètres → MMR des joueurs, puis clique sur
+« Tester la connexion ». L’adresse doit être celle du serveur final. Tu peux aussi renseigner ces
+champs dans `local.json` à la racine du projet, un fichier ignoré par Git.
 
 ```json
-{ "remote_mmr": { "enabled": true, "api_key": "rls_…" } }
+{ "remote_mmr": { "enabled": true, "url": "https://mmr.example.org", "api_key": "ta-cle-api" } }
 ```
 
-Au lancement, l'app reprend cette clé si sa config n'en a pas encore (un choix fait dans les paramètres
-n'est jamais écrasé).
+Au lancement, l’app reprend ces paramètres si sa configuration ne contient pas déjà de clé API.
 
 Format réel (vérifié le 2026-10-11) : `GET /players?ids=epic:…,steam:…` →
 `data.players[] = {player: {platform, platformUserId}, ranks: [{playlistId, tier, division, mmr, played}]}`.
@@ -348,3 +363,7 @@ Le moteur (`rloverlay/engine/`) est en trois parties : `core.py` (état partagé
 `match.py` (match en cours) et `view.py` (ce qu'affichent les overlays). La fenêtre des paramètres
 (`rloverlay/settings/`) : `window.py`, `home.py` (accueil), `pages.py` (réglages), `widgets.py` et `theme.py`.
 `web/common.js` et `web/common.css` (badges de rang, aides d'affichage) servent aux deux pages.
+
+## Licence
+
+RLOverlay est distribué sous [GNU GPL version 3](LICENSE) (GPL-3.0-only).

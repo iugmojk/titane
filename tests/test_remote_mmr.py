@@ -6,6 +6,26 @@ from unittest.mock import patch
 from rloverlay.remote_mmr import HttpError, RemoteMmr, fetch_players
 
 
+class TestRemoteTransport(unittest.TestCase):
+    def test_refuses_cleartext_before_any_request(self):
+        with patch("rloverlay.remote_mmr._get_json") as get:
+            with self.assertRaisesRegex(RuntimeError, "HTTPS"):
+                fetch_players({"url": "http://mmr.example.org", "api_key": "cle-test"}, ["epic:abc"])
+        get.assert_not_called()
+
+    def test_refuses_credentials_in_url(self):
+        with patch("rloverlay.remote_mmr._get_json") as get:
+            with self.assertRaisesRegex(RuntimeError, "HTTPS"):
+                fetch_players({"url": "https://user:pass@mmr.example.org"}, ["epic:abc"])
+        get.assert_not_called()
+
+    def test_does_not_follow_redirect(self):
+        from rloverlay.remote_mmr import _NoRedirect
+
+        self.assertIsNone(_NoRedirect().redirect_request(
+            None, None, 301, "Moved", {}, "http://mmr.example.org"))
+
+
 def profile(mmr=1139):
     return {"data": {"ranks": [{"playlistId": 11, "mmr": mmr}]}}
 
@@ -16,7 +36,7 @@ class TestProgressiveFetch(unittest.TestCase):
 
         def run():
             try:
-                result.update(fetch_players({"url": "http://test"}, ids, on_partial=on_partial))
+                result.update(fetch_players({"url": "https://test"}, ids, on_partial=on_partial))
             except Exception as error:
                 errors.append(error)
 
@@ -106,7 +126,7 @@ class TestProgressiveFetch(unittest.TestCase):
     def test_rate_limit_does_not_trigger_individual_requests(self):
         with patch("rloverlay.remote_mmr._get_json", side_effect=HttpError(429, "Limit")) as get:
             with self.assertRaises(HttpError):
-                fetch_players({"url": "http://test"}, ["epic:a", "epic:b"])
+                fetch_players({"url": "https://test"}, ["epic:a", "epic:b"])
             self.assertEqual(get.call_count, 1)
 
     def test_invalid_single_json_keeps_other_players(self):
@@ -118,14 +138,14 @@ class TestProgressiveFetch(unittest.TestCase):
             return profile()
 
         with patch("rloverlay.remote_mmr._get_json", side_effect=get):
-            result = fetch_players({"url": "http://test"}, ["epic:bad", "epic:good"])
+            result = fetch_players({"url": "https://test"}, ["epic:bad", "epic:good"])
         self.assertEqual(set(result), {"epic:good"})
 
 
 class TestRemoteScheduling(unittest.TestCase):
     def setUp(self):
         self.results = []
-        self.remote = RemoteMmr({"enabled": True, "url": "http://test", "min_interval_sec": 0},
+        self.remote = RemoteMmr({"enabled": True, "url": "https://test", "min_interval_sec": 0},
                                 Path("unused.json"), lambda r, e: self.results.append((r, e)))
 
     def test_duplicate_requests_are_merged_and_order_is_preserved(self):

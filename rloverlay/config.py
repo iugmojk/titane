@@ -184,9 +184,6 @@ def migrate(user: dict) -> dict:
         if "toggle_hotkey_vk" in user:
             b.setdefault("hide_all", {}).update(key=user.pop("toggle_hotkey_vk"),
                                                 key_label=user.pop("toggle_hotkey_label", ""))
-        r = user.get("remote_mmr")
-        if isinstance(r, dict) and not r.get("url"):
-            r["url"] = DEFAULT_REMOTE_URL
         user["config_version"] = 2
     if user.get("config_version", 1) < 3:
         for binding in user.get("bindings", {}).values():

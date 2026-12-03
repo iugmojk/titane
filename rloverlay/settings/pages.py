@@ -238,6 +238,7 @@ class SettingsPages:
         self.rm_enabled = QCheckBox("Récupérer le MMR des autres joueurs")
         self.rm_enabled.setChecked(bool(r.get("enabled")))
         self.rm_url = QLineEdit(r.get("url", ""))
+        self.rm_url.setPlaceholderText("https://mmr.example.org")
         self.rm_key = QLineEdit(r.get("api_key", ""))
         self.rm_key.setEchoMode(QLineEdit.Password)
         self.rm_key.setPlaceholderText("Clé API donnée par le propriétaire du serveur")
@@ -607,7 +608,7 @@ class SettingsPages:
         set_tone(self.export_result, "ok")
 
     def _test_remote(self) -> None:
-        from .remote_mmr import fetch_players
+        from ..remote_mmr import fetch_players
 
         acc = self.account()
         if not acc:

@@ -1,4 +1,4 @@
-"""Source MMR externe optionnelle : le serveur d'un ami, utilisé avec son accord.
+"""Source MMR externe optionnelle : serveur compatible, utilisé avec l'accord de son propriétaire.
 
 - Désactivée par défaut (config "remote_mmr.enabled").
 - L'app s'identifie comme RLOverlay (User-Agent), pour que le propriétaire puisse distinguer
@@ -368,15 +368,35 @@ class HttpError(RuntimeError):
         self.code = code
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_MMR_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
+def _require_https(url: str) -> None:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        valid = parts.scheme == "https" and parts.hostname and parts.username is None and parts.password is None
+    except ValueError:
+        valid = False
+    if not valid:
+        raise RuntimeError("Indique une adresse HTTPS valide pour le serveur MMR.")
+
+
 def _get_json(cfg: dict, url: str):
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if cfg.get("api_key"):
         headers["X-API-Key"] = str(cfg["api_key"]).strip()
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=float(cfg.get("timeout_sec", 6))) as r:
+        with _MMR_OPENER.open(req, timeout=float(cfg.get("timeout_sec", 6))) as r:
             body = r.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
+        if 300 <= e.code < 400:
+            raise RuntimeError("Le serveur MMR redirige la requête. Utilise son adresse HTTPS finale.") from None
         detail = e.read().decode("utf-8", errors="replace")[:400]
         try:
             err = json.loads(detail).get("error") or {}
@@ -417,9 +437,10 @@ def fetch_players(cfg: dict, ids: list[str], sample_path: Path | None = None,
        GET /player/{plateforme}/{id}?skills=10,11,13 pour chacun d'eux, format connu
        {"data": {"ranks": [{"playlistId": 11, "mmr": 1103}, …]}}.
     """
-    base = str(cfg.get("url") or "").rstrip("/")
+    base = str(cfg.get("url") or "").strip().rstrip("/")
     if not base:
         raise RuntimeError("Adresse du serveur vide")
+    _require_https(base)
     for suffix in ("/players", "/player"):
         if base.endswith(suffix):
             base = base[: -len(suffix)]
