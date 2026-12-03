@@ -10,7 +10,7 @@ from rloverlay import sessioncard  # noqa: E402
 from rloverlay.ranks import RankTable  # noqa: E402
 from rloverlay.store import Store  # noqa: E402
 
-ME = {"id": "epic:me", "name": "VtIrad"}
+ME = {"id": "epic:me", "name": "DemoPlayer"}
 
 
 def play(store, at, result, before, after, pl=11, goals=1, kmh=None, hit=None):

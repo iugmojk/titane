@@ -1,6 +1,7 @@
 # Development notes
 
-See [AGENTS.md](AGENTS.md) for the repository instructions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and project rules, and [AGENTS.md](AGENTS.md) for the
+short instructions given to coding agents.
 
 ## Additional commands
 
@@ -49,6 +50,21 @@ unused by the UI to `PY_ONLY_OK` with an explanation.
 The statistics panel uses `web/stats.html`, `stats.css`, `stats.js`, `stats-sheets.js` (detail
 views), `stats-demo.js` (demo and initialization), `statscore.js` (calculations tested with
 Node.js), and `extras/` (one card per file).
+
+The cards added on 2026-11-12 each have a file in `web/extras/` for calculation and rendering, and a
+test in `tests/<name>.test.js`. They cover recent form (`forme.js`), this week versus last week
+(`semaine.js`), matches by rank (`rangs.js`), records (`records.js`), month-by-month results (`mois.js`),
+results after losing streaks (`serie.js`), when you score (`minutes.js`), close matches and blowouts
+(`ecarts.js`), and results before and after a selected date over seven days, 30 days, or the full history
+(`avantapres.js`). Each card registers with `rlExtra(draw)` and redraws with the page. To disable one
+without Git, remove its `<!-- Tn --><script …>` line from `web/stats.html`. The local server only serves
+simple filenames from `web/extras/`.
+
+The engine (`rloverlay/engine/`) consists of `core.py` (shared state, log, MMR server, session),
+`match.py` (current match), and `view.py` (data displayed by the overlays). The settings window
+(`rloverlay/settings/`) uses `window.py`, `home.py` (dashboard), `pages.py` (settings),
+`widgets.py`, and `theme.py`. Both web pages share `web/common.js` and `web/common.css` for
+rank badges and display helpers.
 
 ### Implementation details
 

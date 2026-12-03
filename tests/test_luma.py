@@ -64,7 +64,7 @@ class TestEngineGoal(unittest.TestCase):
         self.store = Store(Path(self.tmp.name) / "t.db")
         self.e = Engine(self.store, RankTable(), {"count_casual": True, "postgame_seconds": 25,
                                                   "overlays": {}})
-        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "VtIrad"}), False)
+        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "DemoPlayer"}), False)
         self.goals = []
         self.e.on_goal = lambda *args: self.goals.append(args)
 

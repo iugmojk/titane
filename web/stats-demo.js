@@ -19,8 +19,8 @@ function demoData() {
   const mmr = Object.fromEntries(Object.entries(MODES).map(([k, v]) => [k, v[2]]));
   const matches = [], points = {};
   // Trois habitués en coéquipiers, quelques adversaires récurrents, et des inconnus croisés une fois
-  const POOL = [["psn:soo", "Soo-Yun"], ["xbox:speed", "Speedbatteur"], ["epic:kaiju", "Kaiju"], ["steam:blue", "BlueGoblinz"],
-    ["epic:mistral", "Mistral"], ["epic:nova", "Nova"], ["steam:orage", "Orage_RL"], ["switch:pika", "PikaDrift"]];
+  const POOL = [["psn:soo", "DemoRival2"], ["xbox:speed", "DemoMate"], ["epic:kaiju", "DemoPlayer3"], ["steam:blue", "DemoRival1"],
+    ["epic:mistral", "DemoPlayer4"], ["epic:nova", "DemoPlayer5"], ["steam:orage", "DemoPlayer6"], ["switch:pika", "DemoPlayer7"]];
   const SIZE = { 11: 2, 2: 2, 10: 1, 13: 3, 28: 3 };
   const MUSIC = [["Daft Punk", "One More Time", "Aerodynamic"], ["Justice", "Genesis", "D.A.N.C.E."], ["Kavinsky", "Nightcall", "Odd Look"],
     ["Rocket League", "Flight", "Firestarter"], ["Stromae", "Alors on danse", "Papaoutai"]];
@@ -80,7 +80,7 @@ function demoData() {
       rank: r(last), peak_rank: r(top),
       thresholds: id === 11 ? T2.map((v, i) => ({ tier: i + 1, name: NAMES[i], family: fam(i + 1), mmr: v })) : null };
   }).filter((m) => m.games).sort((a, b) => b.games - a.games);
-  return { account: { id: "epic:demo", name: "VtIrad" }, generated_at: Date.now() / 1000, today: keyOf(new Date()), modes, matches, points,
+  return { account: { id: "epic:demo", name: "DemoPlayer" }, generated_at: Date.now() / 1000, today: keyOf(new Date()), modes, matches, points,
     player_mmr: { "psn:soo": { "2v2": { mmr: 1068, tier: "Diamond III", division: "II", at: Date.now() / 1000 - 3 * DAY }, "3v3": { mmr: 940, at: Date.now() / 1000 - 3 * DAY } },
       "steam:blue": { "2v2": { mmr: 1121, tier: "Champion I", division: "IV", at: Date.now() / 1000 - 40 * DAY } } } };
 }

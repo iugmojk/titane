@@ -32,7 +32,7 @@ PROFILE = {"data": {"platformInfo": {"platformSlug": "epic", "platformUserHandle
 
 class TestTrackerParsing(unittest.TestCase):
     def test_targets(self):
-        self.assertEqual(tracker_target("epic:0123abcd", "VtIrad"), ("epic", "VtIrad"))
+        self.assertEqual(tracker_target("epic:0123abcd", "DemoPlayer"), ("epic", "DemoPlayer"))
         self.assertIsNone(tracker_target("epic:0123abcd", None))  # l'ID Epic seul renvoie 404 chez Tracker
         self.assertEqual(tracker_target("steam:7656119", None), ("steam", "7656119"))
         self.assertEqual(tracker_target("psn:123", "Pseudo_PS"), ("psn", "Pseudo_PS"))

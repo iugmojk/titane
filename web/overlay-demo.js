@@ -10,7 +10,7 @@ var DEMO = (() => {
   const C1b = rank("Champion I", "champion", 16, "II", 0.31, 15, 83, "Champion II");
   const ME = { score: 512, goals: 2, assists: 1, saves: 3, shots: 4, demos: 1 };  // tes stats en fin de partie
   const base = {
-    account: { id: "epic:demo", name: "VtIrad" }, connected: true, mmr: 1103, mmr_source: "log", rank: C1,
+    account: { id: "epic:demo", name: "DemoPlayer" }, connected: true, mmr: 1103, mmr_source: "log", rank: C1,
     playlist: { id: 11, name: "2v2 classé", ranked: true }, streak: { type: "W", count: 3 },
     session: { wins: 5, losses: 3, mmr_delta: 27, count: 8 }, goal: { kind: "mmr", target: 50, value: 27, done: false },
     remote: { enabled: true, error: null }, hotkeys: { players: "Tab", toggle: "F8" },
@@ -27,14 +27,14 @@ var DEMO = (() => {
     },
     players: {
       my_team: 0, playlist: { id: 11, name: "2v2 classé" }, rows: [
-        { name: "VtIrad", team: 0, is_me: true, bot: false, mate: true, platform: "epic", mmr: 1103, rank: C1, rank_mode: "2v2", other_modes: {}, encounters: null },
-        { name: "Speedbatteur", team: 0, is_me: false, bot: false, mate: true, platform: "xbox", mmr: 1088, rank_mode: "2v2",
+        { name: "DemoPlayer", team: 0, is_me: true, bot: false, mate: true, platform: "epic", mmr: 1103, rank: C1, rank_mode: "2v2", other_modes: {}, encounters: null },
+        { name: "DemoMate", team: 0, is_me: false, bot: false, mate: true, platform: "xbox", mmr: 1088, rank_mode: "2v2",
           rank: rank("Champion I", "champion", 16, "I", 0.1, 7, 107, "Champion II"), other_modes: { "1v1": 802, "3v3": 1011 },
           encounters: { count: 2, with: 2, with_wins: 2, against: 0, against_wins: 0 } },
-        { name: "BlueGoblinz", team: 1, is_me: false, bot: false, mate: false, platform: "steam", mmr: 1141, rank_mode: "2v2",
+        { name: "DemoRival1", team: 1, is_me: false, bot: false, mate: false, platform: "steam", mmr: 1141, rank_mode: "2v2",
           rank: rank("Champion I", "champion", 16, "III", 0.55, 21, 54, "Champion II"), other_modes: { "1v1": 930 },
           encounters: { count: 3, with: 0, with_wins: 0, against: 3, against_wins: 1 } },
-        { name: "Soo-Yun", team: 1, is_me: false, bot: false, mate: false, platform: "psn", mmr: 1062, rank_mode: "2v2",
+        { name: "DemoRival2", team: 1, is_me: false, bot: false, mate: false, platform: "psn", mmr: 1062, rank_mode: "2v2",
           rank: rank("Diamant III", "diamond", 15, "IV", 0.84, 13, 13, "Champion I"), other_modes: {}, encounters: null },
       ],
     },
@@ -42,7 +42,7 @@ var DEMO = (() => {
   return {
     "En jeu": { ...base, phase: "match", visible: { ingame: true } },
     "But": { ...base, phase: "match", visible: { ingame: true },
-      ingame: { ...base.ingame, score: [3, 1], goal: { kmh: 118.4, mine: true, record: true, team: 0, scorer: "VtIrad" } } },
+      ingame: { ...base.ingame, score: [3, 1], goal: { kmh: 118.4, mine: true, record: true, team: 0, scorer: "DemoPlayer" } } },
     "Joueurs (Tab)": { ...base, phase: "match", visible: { ingame: true, players: true } },
     "Fin de partie": { ...base, phase: "postgame", streak: { type: "W", count: 4 },
       postgame: { result: "W", score_my: 3, score_opp: 2, overtime: true, playlist: base.playlist, mmr_before: 1103, mmr_after: 1112,

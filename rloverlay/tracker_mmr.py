@@ -25,7 +25,7 @@ PLATFORMS = {"epic": ("epic", "name"), "steam": ("steam", "id"), "psn": ("psn", 
 
 
 def tracker_target(pid: str, name: str | None) -> tuple[str, str] | None:
-    """('epic', 'VtIrad') pour 'epic:…' + pseudo ; None si on ne peut pas le chercher sur Tracker."""
+    """('epic', 'DemoPlayer') pour 'epic:…' + pseudo ; None si on ne peut pas le chercher sur Tracker."""
     plat, _, raw = pid.partition(":")
     spec = PLATFORMS.get(plat)
     if spec is None or not raw:

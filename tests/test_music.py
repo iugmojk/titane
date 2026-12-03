@@ -83,7 +83,7 @@ class TestEngineMusic(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name) / "t.db")
         self.e = Engine(self.store, RankTable(), {"count_casual": True, "overlays": {}})
-        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "VtIrad"}), False)
+        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "DemoPlayer"}), False)
 
     def tearDown(self):
         self.store.close()

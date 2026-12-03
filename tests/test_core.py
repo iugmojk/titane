@@ -15,8 +15,8 @@ ME = "Epic|aaaabbbbccccdddd0000111122223333|0"
 ME_ID = "epic:aaaabbbbccccdddd0000111122223333"
 
 LOG_SAMPLE = """Log: Log file open, 09/10/2026 20:43:58
-Log: Command line: -AUTH_LOGIN=unused -AUTH_PASSWORD=secretsecret -AUTH_TYPE=exchangecode -epicusername=VtIrad -epicuserid=AAAABBBBCCCCDDDD0000111122223333 -epiclocale=fr
-[0019.06] Party: HandleLocalPlayerLoginStatusChanged PlayerName=VtIrad PlayerID=Epic|aaaabbbbccccdddd0000111122223333|0 LoginStatus=LS_LoggedIn IsPrimary=True IsInParty=False
+Log: Command line: -AUTH_LOGIN=unused -AUTH_PASSWORD=secretsecret -AUTH_TYPE=exchangecode -epicusername=DemoPlayer -epicuserid=AAAABBBBCCCCDDDD0000111122223333 -epiclocale=fr
+[0019.06] Party: HandleLocalPlayerLoginStatusChanged PlayerName=DemoPlayer PlayerID=Epic|aaaabbbbccccdddd0000111122223333|0 LoginStatus=LS_LoggedIn IsPrimary=True IsInParty=False
 [2864.66] Matchmaking: OnlineGameMatchmaking_X::RecordStart
 [2864.66] Matchmaking: Pre-divide PartyLeaderMMR: 50.1456
 [2864.66] Matchmaking: Post-divide PartyLeaderMMR: 50.1456
@@ -41,7 +41,7 @@ class TestLog(unittest.TestCase):
         evs = parse_all(LOG_SAMPLE)
         kinds = [e.kind for e in evs]
         self.assertEqual(kinds, ["account", "account", "mmr", "ranked_finished"])
-        self.assertEqual(evs[0].data, {"id": ME_ID, "name": "VtIrad"})
+        self.assertEqual(evs[0].data, {"id": ME_ID, "name": "DemoPlayer"})
         self.assertEqual(evs[1].data["id"], ME_ID)
         mmr = evs[2].data
         self.assertEqual(mmr["playlist"], 11)
@@ -172,7 +172,7 @@ def pl(name, pid, team, shortcut, score=0):
     return {"Name": name, "PrimaryId": pid, "TeamNum": team, "Shortcut": shortcut, "Score": score}
 
 
-ROSTER = [pl("VtIrad", ME, 0, 1, 300), pl("Mate", "Steam|111|0", 0, 2, 200),
+ROSTER = [pl("DemoPlayer", ME, 0, 1, 300), pl("Mate", "Steam|111|0", 0, 2, 200),
           pl("Opp1", "Epic|e1|0", 1, 3, 250), pl("Opp2", "PS4|999|0", 1, 4, 100)]
 
 
@@ -201,7 +201,7 @@ class TestEngine(unittest.TestCase):
         self.cfg = {"count_casual": True, "postgame_seconds": 25,
                     "overlays": {"ingame": True, "postgame": True, "session": True, "players": True}}
         self.e = Engine(self.store, RankTable(), self.cfg)
-        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "VtIrad"}), False)
+        self.e.on_log_event(LogEvent("account", {"id": ME_ID, "name": "DemoPlayer"}), False)
 
     def tearDown(self):
         self.store.close()
@@ -279,7 +279,7 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(rows["Opp1"]["encounters"]["against_wins"], 1)
         self.assertEqual(rows["Mate"]["encounters"]["with"], 3)
         self.assertIsNone(rows["Opp1"]["mmr"])  # pas de serveur externe
-        self.assertEqual(rows["VtIrad"]["mmr"], 1080)
+        self.assertEqual(rows["DemoPlayer"]["mmr"], 1080)
 
     def test_party_mmr_ignored(self):
         self.queue(50.0)
@@ -290,7 +290,7 @@ class TestEngine(unittest.TestCase):
         self.queue(50)
         self.e.on_stats_event("UpdateState", upd("G1", ROSTER, (0, 2)))
         # Une sortie sans événement de résultat ne prouve pas un forfait.
-        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("UpdateState", upd("", [pl("DemoPlayer", ME, 0, 1)]))
         self.e.match["left_at"] -= 3
         self.e.tick()
         v = self.e.view()
@@ -300,7 +300,7 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(v["streak"], {"type": None, "count": 0})
         self.e.postgame_until = 0
         self.e.tick()
-        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("UpdateState", upd("", [pl("DemoPlayer", ME, 0, 1)]))
         v = self.e.view()
         self.assertEqual(v["phase"], "freeplay")
         self.assertTrue(v["visible"]["session"])
@@ -316,7 +316,7 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(rows["Opp1"]["other_modes"], {"1v1": 900})
 
     def test_freeplay_session_then_match_and_postgame(self):
-        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("UpdateState", upd("", [pl("DemoPlayer", ME, 0, 1)]))
         self.assertTrue(self.e.view()["visible"]["session"])  # freeplay : session affichée d'office
         self.e.set_flag("session", True)
         self.queue(50)
@@ -327,11 +327,11 @@ class TestEngine(unittest.TestCase):
         self.assertTrue(self.e.view()["visible"]["postgame"])
 
     def test_empty_menu_state_and_leaving_freeplay_are_not_freeplay(self):
-        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("UpdateState", upd("", [pl("DemoPlayer", ME, 0, 1)]))
         self.assertEqual(self.e.phase, "freeplay")
         self.e.on_stats_event("UpdateState", upd("", []))
         self.assertEqual(self.e.phase, "idle")
-        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("UpdateState", upd("", [pl("DemoPlayer", ME, 0, 1)]))
         self.e.on_stats_event("MatchDestroyed", {})
         self.assertEqual(self.e.phase, "idle")
 
@@ -548,7 +548,7 @@ class TestEngine(unittest.TestCase):
         self.e.on_stats_event("UpdateState", upd("late", ROSTER, (5, 3)))
         self.e.on_stats_event("MatchDestroyed", {"MatchGuid": "late"})
         self.assertIsNone(self.e.last_finished)
-        self.e.on_stats_event("UpdateState", upd("", [pl("VtIrad", ME, 0, 1)]))
+        self.e.on_stats_event("UpdateState", upd("", [pl("DemoPlayer", ME, 0, 1)]))
         self.e.on_stats_event("MatchEnded", {"MatchGuid": "late", "WinnerTeamNum": 0})
         self.assertEqual(self.e.last_finished["result"], "W")
         self.assertEqual(self.e.view()["session"]["wins"], 1)
@@ -612,7 +612,7 @@ class TestEngine(unittest.TestCase):
                 self.assertEqual(opp["rank_mode"], "2v2")
                 self.assertEqual(opp["other_modes"], {"1v1": 740, "3v3": 795})
                 self.assertEqual(view["ingame"]["playlist"]["id"], playlist)
-                self.assertEqual(rows["VtIrad"]["rank_mode"], "2v2")
+                self.assertEqual(rows["DemoPlayer"]["rank_mode"], "2v2")
                 # La même sélection reste active après la fin de partie.
                 self.e.on_stats_event("MatchEnded", {"WinnerTeamNum": 0})
                 opp = next(r for r in self.e.view()["players"]["rows"] if r["name"] == "Opp1")
@@ -639,7 +639,7 @@ class TestEngine(unittest.TestCase):
         } for pid, mmr in ratings.items()}, None)
         v = self.e.view()
         rows = {r["name"]: r for r in v["players"]["rows"]}
-        for name, mmr in (("VtIrad", 1139), ("Mate", 1200), ("Opp1", 1180), ("Opp2", 1140)):
+        for name, mmr in (("DemoPlayer", 1139), ("Mate", 1200), ("Opp1", 1180), ("Opp2", 1140)):
             with self.subTest(player=name):
                 self.assertEqual(rows[name]["mmr"], mmr)
                 self.assertEqual(rows[name]["rank_mode"], "2v2")
