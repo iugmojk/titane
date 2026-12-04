@@ -1,7 +1,6 @@
 # Development notes
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and project rules, and [AGENTS.md](AGENTS.md) for the
-short instructions given to coding agents.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and project rules.
 
 ## Additional commands
 

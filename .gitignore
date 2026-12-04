@@ -15,3 +15,8 @@ local.json.*
 *.db-wal
 /output/
 /styles_apercu.png
+
+# Consignes et réglages d'agents locaux
+/AGENTS.md
+/CLAUDE.md
+/.claude/
